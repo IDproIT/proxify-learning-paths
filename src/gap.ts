@@ -32,6 +32,12 @@ export interface GapQuery {
   readonly target?: readonly string[];
   readonly add?: readonly string[];
   readonly remove?: readonly string[];
+  /**
+   * Targets already mapped from the goal by the agent and validated against the graph.
+   * Preferred over the deterministic goal matcher; ignored when `target` is set.
+   */
+  readonly agentTargets?: readonly Skill[];
+  readonly agentRationale?: string;
 }
 
 export interface ResolvedGap extends GapAnalysis {
@@ -40,6 +46,7 @@ export interface ResolvedGap extends GapAnalysis {
   readonly added: readonly Skill[];
   readonly removed: readonly Skill[];
   readonly goalText?: string;
+  readonly agentRationale?: string;
 }
 
 /**
@@ -163,8 +170,13 @@ export function resolveGap(graph: SkillGraph, query: GapQuery): ResolvedGap {
       );
     }
     goalText = query.profile?.goal;
-    targets = mapGoalToSkills(graph, goal);
-    targetSource = "goal";
+    if (query.agentTargets && query.agentTargets.length > 0) {
+      targets = [...query.agentTargets];
+      targetSource = "agent";
+    } else {
+      targets = mapGoalToSkills(graph, goal);
+      targetSource = "goal";
+    }
     if (targets.length === 0) {
       throw new GapError(
         `No skills in the skill graph match the goal "${goalText}". ` +
@@ -178,7 +190,15 @@ export function resolveGap(graph: SkillGraph, query: GapQuery): ResolvedGap {
   }
 
   const analysis = analyzeGap(graph, known, targets, removed);
-  return { ...analysis, knownSource, targetSource, added, removed, goalText };
+  return {
+    ...analysis,
+    knownSource,
+    targetSource,
+    added,
+    removed,
+    goalText,
+    ...(targetSource === "agent" && query.agentRationale ? { agentRationale: query.agentRationale } : {}),
+  };
 }
 
 /** Format a resolved gap analysis for the CLI. */
@@ -196,9 +216,14 @@ export function formatGap(result: ResolvedGap): string {
   const targetNames = result.targets.map((s) => s.name).join(", ");
   let targetSrc = "";
   if (result.targetSource === "override") targetSrc = "  (from --target)";
-  else if (result.goalText !== undefined) targetSrc = `  (from goal: "${result.goalText}")`;
+  else if (result.goalText !== undefined) {
+    const via = result.targetSource === "agent" ? "goal via agent" : "goal";
+    targetSrc = `  (from ${via}: "${result.goalText}")`;
+  }
 
-  const lines = [`Known:   ${knownNames}${knownSrc}`, `Targets: ${targetNames}${targetSrc}`, ""];
+  const lines = [`Known:   ${knownNames}${knownSrc}`, `Targets: ${targetNames}${targetSrc}`];
+  if (result.agentRationale) lines.push(`Why:     ${result.agentRationale}`);
+  lines.push("");
   if (result.steps.length === 0) {
     lines.push("No gaps: you already have everything needed.");
   } else {
