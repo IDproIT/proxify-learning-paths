@@ -110,6 +110,81 @@ present, including `completedAt`. Done skills that no longer appear are
 reported as dropped, and the older file is not modified. Add the skill to
 your profile if you want later gap analysis to treat it as already known.
 
+## Agent (optional LLM)
+
+The agent does two jobs, and everything still works without it.
+
+1. **Goal to target skills.** `gap` and `path generate` send the goal text and the
+   list of valid skill names to an LLM, which must reply with JSON
+   (`{targets, rationale}`). The reply is checked against `skills.json`: unknown
+   names are dropped with a warning, duplicates removed, canonical names used.
+   When at least one valid skill comes back, the agent result is used instead of
+   the built-in matcher (they are not merged). `--target` always wins and skips
+   the agent.
+2. **A tip per step.** `path generate` adds a short personalised tip to each step,
+   based on your profile levels, years and goal. Tips are stored as
+   `tip: {text, source: "agent"}`. Tips that contain links are discarded, and the
+   documentation links stay the built-in ones: the model never supplies URLs.
+
+Each saved path records `agent: {used, model, error?}`, and `path show` prints it.
+
+### Configure
+
+Set an API key in your shell. Never put it in the repo or in the profile.
+
+```bash
+export LP_LLM_API_KEY=...        # or OPENAI_API_KEY / XAI_API_KEY / GROK_API_KEY
+# optional:
+export LP_LLM_BASE_URL=https://api.x.ai/v1   # default: https://api.openai.com/v1
+export LP_LLM_MODEL=grok-4.7                 # default: gpt-5.4-mini (grok-4.7 on api.x.ai)
+export LP_LLM_TIMEOUT_MS=15000
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `LP_LLM_API_KEY` | API key. Falls back to `OPENAI_API_KEY`, then `XAI_API_KEY`, then `GROK_API_KEY`. |
+| `LP_LLM_BASE_URL` | OpenAI-compatible base URL (`{base}/chat/completions`). Defaults to `https://api.openai.com/v1`, or `https://api.x.ai/v1` when the key came from `XAI_API_KEY` / `GROK_API_KEY`. |
+| `LP_LLM_MODEL` | Model name. Defaults to `gpt-5.4-mini`, or `grok-4.7` for `api.x.ai`. |
+| `LP_LLM_TIMEOUT_MS` | Per-request timeout, default 15000. |
+| `LP_AGENT=off` | Disable the agent. `--no-agent` does the same for one command. |
+
+What is sent: the goal text, skill names, and your profile skills with levels and
+years. Nothing else, and the key is never printed or stored.
+
+### When the agent fails
+
+A missing key, network error, invalid key (401/403), rate limit (429), timeout,
+5xx, malformed JSON or a reply with no valid skills never stops the command. The
+built-in behaviour runs, a one-line notice goes to stderr, and the exit code stays 0:
+
+```
+Agent unavailable (timeout after 15s): using built-in goal matching.
+Agent unavailable (invalid or unauthorized API key (HTTP 401)): using built-in step descriptions.
+```
+
+Requests retry once on 429, 5xx and network errors (not on timeouts). The saved
+path then shows `Agent: not used (<reason>)`.
+
+### Demo without a key (mock)
+
+`npm run demo:mock` starts a **mock** OpenAI-compatible server on
+`127.0.0.1:8787`. It is not a language model: it answers from a few keyword rules
+and templates, and labels its output `MOCK`. It is for tests and screen recordings.
+
+```bash
+# terminal 1
+npm run demo:mock                 # add: -- --mode 401|429|500|timeout|malformed|unknown-skills
+
+# terminal 2
+export LP_LLM_API_KEY=mock-key
+export LP_LLM_BASE_URL=http://127.0.0.1:8787/v1
+npm start -- profile set-goal "Build an online shop and a mobile app"
+npm start -- path generate
+```
+
+Using a different key against the mock (for example `LP_LLM_API_KEY=wrong`) shows
+the invalid-key fallback.
+
 ## Decisions
 
 See `.worklog/README.md`

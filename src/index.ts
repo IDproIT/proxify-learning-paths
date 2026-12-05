@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
+import { AgentSession } from "./agent.js";
 import { formatGap, GapError, parseSkillList, resolveGap } from "./gap.js";
 import {
   defaultPathsDir,
@@ -9,6 +10,7 @@ import {
   loadPath,
   PathError,
   pathFile,
+  applyAgentOutput,
   saveNewPath,
   savePath,
   buildPath,
@@ -38,7 +40,7 @@ const HELP = `learning-paths - skill graph, gap analysis and learning paths
 
 Usage:
   learning-paths tree [--from <skill>]
-  learning-paths gap [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile]
+  learning-paths gap [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile] [--no-agent]
   learning-paths profile init [--force]
   learning-paths profile show
   learning-paths path generate
@@ -52,7 +54,7 @@ Usage:
   learning-paths profile add <skill> [--level <1-5>] [--years <n>]
   learning-paths profile remove <skill>
   learning-paths profile set-goal <text>
-  learning-paths path generate [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile]
+  learning-paths path generate [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile] [--no-agent]
   learning-paths path show [--version N]
   learning-paths path list
   learning-paths progress status [--version N]
@@ -68,6 +70,7 @@ Options:
   --add <list>       Treat extra skills as known for this run (does not write the profile)
   --remove <list>    Treat skills as not known for this run (does not write the profile)
   --no-profile       Ignore the saved profile; requires --target
+  --no-agent         Do not call the LLM agent (same as LP_AGENT=off)
   --level <1-5>      Proficiency level when adding a skill
   --years <n>        Years of experience when adding a skill
   --force            Overwrite an existing profile on init
@@ -83,6 +86,13 @@ the profile goal to target skills by name and a small alias list (e.g. ts,
 nextjs, node, react). --known replaces the profile skills; --target replaces
 the goal mapping. Goal matching is deterministic and limited: if nothing
 matches, pass --target. Paths are saved as ~/.learning-paths/paths/path-v<N>.json.
+
+Agent (optional): with an API key in LP_LLM_API_KEY (or OPENAI_API_KEY,
+XAI_API_KEY, GROK_API_KEY), gap and path generate ask an LLM to map a
+free-text goal to skills, and path generate adds a short tip to each step.
+Set LP_LLM_BASE_URL and LP_LLM_MODEL to choose the provider. If the agent is
+unavailable or returns something invalid, a one-line notice goes to stderr
+and the built-in behaviour is used. Use --no-agent or LP_AGENT=off to skip it.
 
 Examples:
   learning-paths tree --from JavaScript
@@ -177,6 +187,7 @@ async function runGap(
     "no-profile"?: boolean;
   },
   command = "gap",
+  agent?: AgentSession,
 ): Promise<ReturnType<typeof resolveGap>> {
   const noProfile = values["no-profile"] === true;
   const hasKnown = values.known !== undefined;
@@ -205,8 +216,14 @@ async function runGap(
     }
   }
 
+  let agentTargets;
+  const goal = profile?.goal?.trim();
+  if (agent && !hasTarget && goal) agentTargets = await agent.mapGoal(graph, goal);
+
   return resolveGap(graph, {
     profile,
+    agentTargets: agentTargets?.skills,
+    agentRationale: agentTargets?.rationale,
     known: parseSkillList(values.known),
     target: parseSkillList(values.target),
     add: parseSkillList(values.add),
@@ -243,6 +260,7 @@ async function handlePath(
     "no-profile"?: boolean;
     version?: string;
   },
+  agent: AgentSession,
 ): Promise<void> {
   const [action] = positionals;
   if (!action) throw new UsageError("path needs a subcommand: generate, show, list");
@@ -250,9 +268,11 @@ async function handlePath(
 
   switch (action) {
     case "generate": {
-      const gap = await runGap(graph, values, "path generate");
+      const gap = await runGap(graph, values, "path generate", agent);
       const profile = await profileForEffort(values["no-profile"] === true);
-      const path = await saveNewPath(buildPath(graph, gap, profile), dir);
+      const draft = buildPath(graph, gap, profile);
+      const tips = await agent.stepTips(graph, draft.steps, profile, gap.goalText);
+      const path = await saveNewPath(applyAgentOutput(draft, tips, agent.record()), dir);
       const header =
         path.unchangedFrom !== undefined
           ? `Generated learning path v${path.version} (no changes from v${path.unchangedFrom})`
@@ -339,6 +359,14 @@ async function handleProgress(
   }
 }
 
+/** Agent session for this run; notices go to stderr so stdout stays script-friendly. */
+function newAgent(values: { "no-agent"?: boolean }): AgentSession {
+  return AgentSession.fromEnv(process.env, {
+    noAgent: values["no-agent"] === true,
+    notify: (message) => console.error(message),
+  });
+}
+
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -354,6 +382,7 @@ async function main(argv: string[]): Promise<void> {
       level: { type: "string" },
       years: { type: "string" },
       force: { type: "boolean" },
+      "no-agent": { type: "boolean" },
       version: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -374,7 +403,7 @@ async function main(argv: string[]): Promise<void> {
       break;
     }
     case "gap": {
-      console.log(formatGap(await runGap(graph, values)));
+      console.log(formatGap(await runGap(graph, values, "gap", newAgent(values))));
       break;
     }
     case "profile": {
@@ -382,7 +411,7 @@ async function main(argv: string[]): Promise<void> {
       break;
     }
     case "path": {
-      await handlePath(graph, positionals.slice(1), values);
+      await handlePath(graph, positionals.slice(1), values, newAgent(values));
       break;
     }
     case "progress": {
