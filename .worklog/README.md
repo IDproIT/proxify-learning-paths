@@ -57,3 +57,45 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** 
 
 ---
+
+### D2. Interface = command-line tool
+
+* **When:** day 1
+* **Area:** interface
+* **Context:** All five core capabilities must be shown on screen in a 3-minute video. An interface needs to be fast to build and easy to record.
+* **Options considered:** CLI; HTTP API; web UI.
+* **Choice:** CLI (`learning-paths <command>`), with a thin command layer over pure library functions so an API or UI could be added later as an extension.
+* **Why:** One terminal recording shows profile, gap, path, progress and the agent feature without UI work. Trade-off: less visual polish than a web UI.
+* **Agent's role:** Agent proposed the CLI shape and subcommands; I confirmed the choice.
+* **Commits:** (will fill after push)
+* **Looking back:** 
+
+---
+
+### D3. Runtime and tooling: Node.js ESM, strict tsc, tsx for dev, node:test, zero runtime dependencies
+
+* **When:** day 1
+* **Area:** tooling
+* **Context:** The TypeScript project needs a build, a dev loop and tests, without heavy setup or a large dependency surface.
+* **Options considered:** tsc + tsx + built-in `node:test`; ts-node + Jest; a bundler (esbuild/tsup) plus Vitest; commander/yargs for argument parsing vs `node:util` `parseArgs`.
+* **Choice:** ESM (`"type": "module"`, `NodeNext` resolution), `strict` tsconfig, `tsc` for the build, `tsx` for `npm run dev`, `node:test` for tests, and `parseArgs` from `node:util` for the CLI. Only dev dependencies: `typescript`, `tsx`, `@types/node`.
+* **Why:** Idiomatic modern Node with the smallest toolchain and a fast `npm ci`. Trade-off: hand-written help text instead of a CLI framework.
+* **Agent's role:** Agent chose the tooling; I kept the zero-runtime-dependency constraint.
+* **Commits:** (will fill after push)
+* **Looking back:** 
+
+---
+
+### D4. Data model: skills.json as a forest where `parent_id` is the prerequisite
+
+* **When:** day 1
+* **Area:** data
+* **Context:** `skills.json` is a flat list of `{id, name, parent_id}`. Gap analysis and learning paths must be derived from it.
+* **Options considered:** treat `parent_id` as a prerequisite edge (ancestors must be learned first, e.g. JavaScript before TypeScript); treat it as a plain category label with no ordering; build a separate hand-curated dependency graph.
+* **Choice:** `parent_id` is the prerequisite edge. The data is validated on load (unique ids, unique names, known parents, no cycles). Missing skills for a target are the unknown skill plus its unknown ancestors, ordered root-first.
+* **Why:** Uses the provided taxonomy directly, with no extra data to maintain, and it gives a deterministic order. Trade-off: the taxonomy has a single parent per skill and is a simplification of real skill dependencies.
+* **Agent's role:** Agent proposed the interpretation; I accepted it. The full-graph data is copied unchanged from the starter kit.
+* **Commits:** (will fill after push)
+* **Looking back:** 
+
+---
