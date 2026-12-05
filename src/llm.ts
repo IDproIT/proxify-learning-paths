@@ -96,7 +96,7 @@ export function resolveLlmConfig(env: LlmEnv): ConfigResult {
   if (apiKey === undefined || keyVar === undefined) {
     return {
       ok: false,
-      reason: "no API key set (LP_LLM_API_KEY, OPENAI_API_KEY or XAI_API_KEY)",
+      reason: "no API key set, see LP_LLM_API_KEY",
     };
   }
 
@@ -133,17 +133,17 @@ function formatSeconds(ms: number): string {
 
 function httpError(status: number): LlmError {
   if (status === 401 || status === 403) {
-    return new LlmError("auth", `invalid or unauthorized API key (HTTP ${status})`, status);
+    return new LlmError("auth", `invalid or unauthorized API key, HTTP ${status}`, status);
   }
-  if (status === 429) return new LlmError("rate-limit", "rate limited (HTTP 429)", status);
-  if (status >= 500) return new LlmError("server", `server error (HTTP ${status})`, status);
-  return new LlmError("http", `request rejected (HTTP ${status})`, status);
+  if (status === 429) return new LlmError("rate-limit", "rate limited, HTTP 429", status);
+  if (status >= 500) return new LlmError("server", `server error, HTTP ${status}`, status);
+  return new LlmError("http", `request rejected, HTTP ${status}`, status);
 }
 
 function networkReason(err: unknown): string {
   const code = (err as { cause?: { code?: unknown } } | undefined)?.cause?.code;
   return typeof code === "string" && /^[A-Z0-9_]+$/.test(code)
-    ? `network error (${code})`
+    ? `network error ${code}`
     : "network error";
 }
 
@@ -162,7 +162,7 @@ function assistantText(data: unknown): string {
       .join("");
     if (text.trim() !== "") return text;
   }
-  throw new LlmError("bad-shape", "unexpected response shape (no message content)");
+  throw new LlmError("bad-shape", "unexpected response shape, no message content");
 }
 
 /** Parse model text as JSON, tolerating code fences and surrounding prose. */
@@ -180,7 +180,7 @@ export function extractJson(text: string): unknown {
         // fall through to the error below
       }
     }
-    throw new LlmError("bad-json", "malformed response (not valid JSON)");
+    throw new LlmError("bad-json", "malformed response, not valid JSON");
   }
 }
 
@@ -210,7 +210,7 @@ async function requestOnce(
       data = await response.json();
     } catch (err) {
       if (controller.signal.aborted) throw err;
-      throw new LlmError("bad-json", "malformed response (not valid JSON)");
+      throw new LlmError("bad-json", "malformed response, not valid JSON");
     }
     return assistantText(data);
   } catch (err) {

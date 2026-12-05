@@ -159,7 +159,7 @@ built-in behaviour runs, a one-line notice goes to stderr, and the exit code sta
 
 ```
 Agent unavailable (timeout after 15s): using built-in goal matching.
-Agent unavailable (invalid or unauthorized API key (HTTP 401)): using built-in step descriptions.
+Agent unavailable (invalid or unauthorized API key, HTTP 401): using built-in step descriptions.
 ```
 
 Requests retry once on 429, 5xx and network errors (not on timeouts). The saved

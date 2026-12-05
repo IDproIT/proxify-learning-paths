@@ -14,7 +14,16 @@ if (!MOCK_MODES.includes(mode) || !Number.isInteger(port)) {
   process.exit(1);
 }
 
-createMockServer({ mode }).listen(port, "127.0.0.1", () => {
+const server = createMockServer({ mode });
+server.on("error", (err: NodeJS.ErrnoException) => {
+  console.error(
+    err.code === "EADDRINUSE"
+      ? `Port ${port} is already in use. Try: npm run demo:mock -- --port ${port + 1}`
+      : `Could not start the mock server: ${err.message}`,
+  );
+  process.exit(1);
+});
+server.listen(port, "127.0.0.1", () => {
   console.log("MOCK LLM server - NOT a real model. Replies come from keyword rules and templates.");
   console.log(`Listening on http://127.0.0.1:${port}/v1  (mode: ${mode})`);
   console.log("");

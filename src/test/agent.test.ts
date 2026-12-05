@@ -188,7 +188,7 @@ test("mock failure: invalid key (401) falls back with a clear notice and no retr
     const session = sessionFor(mock, notices);
     assert.equal(await session.mapGoal(graph, "anything"), undefined);
     assert.deepEqual(notices, [
-      "Agent unavailable (invalid or unauthorized API key (HTTP 401)): using built-in goal matching.",
+      "Agent unavailable (invalid or unauthorized API key, HTTP 401): using built-in goal matching.",
     ]);
     assert.equal(mock.requests.length, 1);
     const record = session.record();
@@ -223,15 +223,15 @@ test("mock failure: malformed JSON falls back", async () => {
     const notices: string[] = [];
     const session = sessionFor(mock, notices);
     assert.equal(await session.mapGoal(graph, "anything"), undefined);
-    assert.match(notices[0] ?? "", /malformed response \(not valid JSON\)/);
+    assert.match(notices[0] ?? "", /malformed response, not valid JSON/);
     assert.equal(session.record().used, false);
   });
 });
 
 test("mock failure: 429 and 5xx are retried once, then fall back", async () => {
   for (const [mode, pattern] of [
-    ["429", /rate limited \(HTTP 429\)/],
-    ["500", /server error \(HTTP 500\)/],
+    ["429", /rate limited, HTTP 429/],
+    ["500", /server error, HTTP 500/],
   ] as const) {
     await withMock(mode, async (mock) => {
       const notices: string[] = [];
@@ -284,7 +284,7 @@ test("network errors are retried once and reported without leaking details", asy
   const session = new AgentSession({ client, notify: (m) => notices.push(m) });
   assert.equal(await session.mapGoal(graph, "x"), undefined);
   assert.equal(calls, 2);
-  assert.deepEqual(notices, ["Agent unavailable (network error (ECONNREFUSED)): using built-in goal matching."]);
+  assert.deepEqual(notices, ["Agent unavailable (network error ECONNREFUSED): using built-in goal matching."]);
 });
 
 test("mock: unknown skill names are filtered with a warning, and an empty reply falls back", async () => {
@@ -406,7 +406,7 @@ test("CLI fallback: no key, wrong key and --no-agent give the same plan with exi
   await withMock("ok", async (mock) => {
     const wrong = await homeWithProfile(goal);
     const result = await runCli(wrong, ["path", "generate"], { LP_LLM_API_KEY: "wrong-key", LP_LLM_BASE_URL: mock.baseUrl });
-    assert.match(result.stderr, /Agent unavailable \(invalid or unauthorized API key \(HTTP 401\)\): using built-in goal matching\./);
+    assert.match(result.stderr, /Agent unavailable \(invalid or unauthorized API key, HTTP 401\): using built-in goal matching\./);
     assert.ok(!result.stderr.includes("wrong-key") && !result.stdout.includes("wrong-key"));
     assert.equal(stable(result.stdout), stable(baseline.stdout));
     const saved = await readFile(join(wrong, "paths", "path-v1.json"), "utf8");
