@@ -1,0 +1,145 @@
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+
+/**
+ * MOCK OpenAI-compatible server for tests and offline demos.
+ * It is NOT a language model: replies come from a few keyword rules and templates.
+ */
+export type MockMode =
+  | "ok"
+  | "401"
+  | "429"
+  | "500"
+  | "timeout"
+  | "malformed"
+  | "unknown-skills"
+  | "empty-targets"
+  | "tip-urls";
+
+export const MOCK_MODES: readonly MockMode[] = [
+  "ok",
+  "401",
+  "429",
+  "500",
+  "timeout",
+  "malformed",
+  "unknown-skills",
+  "empty-targets",
+  "tip-urls",
+];
+
+export const MOCK_API_KEY = "mock-key";
+export const MOCK_MARK = "MOCK (not a real model)";
+
+export interface MockOptions {
+  readonly mode?: MockMode;
+  /** Called once per received chat completion request. */
+  readonly onRequest?: (info: { authorized: boolean; body: unknown }) => void;
+}
+
+const GOAL_RULES: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+  [/storefront|e-?commerce|online shop|web ?shop|sell online/i, ["Next.js", "PostgreSQL"]],
+  [/mobile app|phone app|ios and android/i, ["React Native"]],
+  [/machine learning|ml engineer|data scien/i, ["Python", "Pandas", "NumPy", "Machine Learning"]],
+  [/back-?end|server-?side|\bapi\b/i, ["Node.js", "PostgreSQL", "REST API"]],
+  [/front-?end|web ui|user interface/i, ["React.js", "TypeScript", "CSS", "HTML"]],
+  [/devops|deploy|infrastructure|cloud/i, ["Docker", "Kubernetes", "Terraform", "GitHub Actions"]],
+  [/automated test|qa\b|quality/i, ["Jest", "Playwright"]],
+  [/ai assistant|chatbot|\bllm\b|rag\b/i, ["Python", "LangChain", "OpenAI API", "RAG", "Prompt Engineering"]],
+];
+
+function lastUserJson(messages: unknown): Record<string, unknown> {
+  if (!Array.isArray(messages)) return {};
+  const last = [...messages].reverse().find((m) => (m as { role?: string }).role === "user") as
+    | { content?: unknown }
+    | undefined;
+  try {
+    const parsed: unknown = JSON.parse(typeof last?.content === "string" ? last.content : "{}");
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function taskOf(messages: unknown): "goal" | "tips" | "other" {
+  const first = Array.isArray(messages) ? (messages[0] as { content?: unknown } | undefined) : undefined;
+  const text = typeof first?.content === "string" ? first.content : "";
+  if (text.includes("Task: goal-to-skills")) return "goal";
+  if (text.includes("Task: step-tips")) return "tips";
+  return "other";
+}
+
+function goalReply(mode: MockMode, user: Record<string, unknown>): unknown {
+  const goal = typeof user["goal"] === "string" ? user["goal"] : "";
+  const valid = new Set(Array.isArray(user["skills"]) ? (user["skills"] as string[]) : []);
+  if (mode === "empty-targets") return { targets: [], rationale: `${MOCK_MARK}: nothing matched.` };
+  const picked: string[] = [];
+  for (const [pattern, names] of GOAL_RULES) {
+    if (pattern.test(goal)) picked.push(...names);
+  }
+  for (const name of valid) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(^|[^A-Za-z0-9])${escaped}($|[^A-Za-z0-9])`, "i").test(goal)) picked.push(name);
+  }
+  const targets = [...new Set(picked.filter((n) => valid.has(n)))];
+  if (mode === "unknown-skills") targets.push("Quantum Basket Weaving", "next.js", "node.js");
+  return { targets, rationale: `${MOCK_MARK}: matched keywords in the goal.` };
+}
+
+function tipsReply(mode: MockMode, user: Record<string, unknown>): unknown {
+  const steps = Array.isArray(user["steps"]) ? (user["steps"] as Array<Record<string, unknown>>) : [];
+  const tips = steps.map((step) => {
+    const builds = typeof step["builds_on"] === "string" ? ` It builds on ${step["builds_on"]}.` : "";
+    const serves = Array.isArray(step["serves"]) && step["serves"].length > 0 ? ` Needed for ${(step["serves"] as string[]).join(", ")}.` : "";
+    const url = mode === "tip-urls" ? " See https://example.invalid/made-up" : "";
+    return { order: step["order"], tip: `${MOCK_MARK}: focus on ${String(step["skill"])}.${builds}${serves}${url}` };
+  });
+  if (mode === "tip-urls") tips.push({ order: 99, tip: `${MOCK_MARK}: tip for a step that does not exist.` });
+  return { tips };
+}
+
+/** Create (but do not start) the mock server. */
+export function createMockServer(options: MockOptions = {}): Server {
+  const mode = options.mode ?? "ok";
+  return createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      if (req.method !== "POST" || !/\/chat\/completions\/?$/.test(req.url ?? "")) {
+        res.writeHead(404).end();
+        return;
+      }
+      let body: Record<string, unknown> = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      } catch {
+        // leave body empty
+      }
+      const authorized = req.headers["authorization"] === `Bearer ${MOCK_API_KEY}` && mode !== "401";
+      options.onRequest?.({ authorized, body });
+      if (!authorized) {
+        res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "mock: bad key" } }));
+        return;
+      }
+      if (mode === "timeout") return; // never answer
+      if (mode === "429") {
+        res.writeHead(429, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "mock: slow down" } }));
+        return;
+      }
+      if (mode === "500") {
+        res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "mock: boom" } }));
+        return;
+      }
+      const task = taskOf(body["messages"]);
+      const user = lastUserJson(body["messages"]);
+      let content: string;
+      if (mode === "malformed") content = "Sure! here you go {targets: [oops";
+      else if (task === "goal") content = JSON.stringify(goalReply(mode, user));
+      else if (task === "tips") content = JSON.stringify(tipsReply(mode, user));
+      else content = "{}";
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ id: "mock-1", object: "chat.completion", model: "mock-model", choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }));
+    });
+  });
+}
