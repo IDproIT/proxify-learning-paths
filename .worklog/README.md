@@ -183,6 +183,6 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** Extended `OFFICIAL_DOCS` with official product or standards docs (Jenkins, Android, iOS, C++, JWT, Claude Code, and others). Each new URL was checked with `curl -sI` (and GET if HEAD was not 200), following redirects; a Jira `/docs/` path 404d and was replaced by the support root that returned 200. Skills with no single official docs site (for example DevOps, SQL as a generic topic) stay empty. No invented URLs.
 * **Why:** A wrong link is worse than an empty slot. Trade-off: coverage is still incomplete.
 * **Agent's role:** I asked for more official links with a live HTTP check; the agent verified each URL, dropped or replaced failures, and drafted this entry.
-* **Commits:**
+* **Commits:** `92e3006`
 * **Looking back:** Same choice. A few skills still have no link because there is no single official docs URL.
 ---
