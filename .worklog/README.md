@@ -161,6 +161,6 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `AGENTS.md` at the repo root: how Grok Bot was used, layout and commands, the Decision trailer and worklog rules, constraints, and how to continue.
 * **Why:** One file is easy for reviewers and for a future agent to find. Trade-off: it is not a hook or plugin pack for a specific tool.
 * **Agent's role:** I asked for the file and the points it must cover; the agent drafted it.
-* **Commits:**
+* **Commits:** `c7b7215`, `3032b9c`
 * **Looking back:**
 ---
