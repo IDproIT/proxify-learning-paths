@@ -151,7 +151,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `progress done` / `undo` / `status` update the chosen path file in place (latest by default, or `--version N`), atomically, with `status` and `completedAt` on the step. Older versions change only when a progress command targets them. `path generate` still writes a new version. Done steps from the latest previous version are copied onto matching skill ids as `done` (with their timestamp); done skills that no longer appear are reported as dropped, not written back. Completing a step does not add it to the profile or to gap's known set: the profile stays the source of "known", and a skill that is still missing stays on the new path as `done` rather than disappearing.
 * **Why:** One file per version keeps progress and the plan together, with no second schema to stay in sync. Leaving gap/profile unchanged avoids silently shrinking the plan when someone marks a step done and regenerates. Trade-off: you must add a skill to the profile yourself if you want it treated as already known.
 * **Agent's role:** I specified the commands, in-file storage, carry-over rules and the gap/profile choice; the agent implemented them and drafted this log entry.
-* **Commits:** (will fill after commit)
+* **Commits:** `38ecb05`, `cf00722`, `4512f15`, `28b06e7`, `09e1625`
 * **Looking back:** 
 
 ---
