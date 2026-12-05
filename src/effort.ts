@@ -12,8 +12,39 @@ export const MIN_HOURS = 4;
 export const BASE_HOURS = { root: 16, mid: 10, leaf: 8 } as const;
 
 /**
+ * Optional multipliers applied to the depth-based base hours *before* the
+ * level reduction and the 4-hour floor. Skills not listed have weight 1, so
+ * their existing depth+level estimates do not change.
+ *
+ * These are heuristic weights for skills that typically take longer than their
+ * graph depth alone suggests (broad cloud platforms, heavyweight languages,
+ * ML). They are not measured learner data. Rust is not in `skills.json`, so
+ * it has no entry.
+ */
+export const SKILL_EFFORT_OVERRIDES: Readonly<Record<string, number>> = {
+  "Machine Learning": 2,
+  "AI Engineering": 1.75,
+  Kubernetes: 1.75,
+  "Data Engineering": 1.5,
+  Terraform: 1.5,
+  AWS: 1.5,
+  Azure: 1.5,
+  "Google Cloud": 1.5,
+  "C++": 1.5,
+  "React Native": 1.25,
+  Flutter: 1.25,
+  Android: 1.25,
+  iOS: 1.25,
+};
+
+/** Weight for a skill's base hours; 1 when there is no override. */
+export function skillEffortWeight(skillName: string): number {
+  return SKILL_EFFORT_OVERRIDES[skillName] ?? 1;
+}
+
+/**
  * Official documentation URLs for skills we can name with confidence.
- * Anything not in this list is left empty for the agent feature to fill.
+ * Anything not in this list is left empty rather than guessed.
  */
 export const OFFICIAL_DOCS: Readonly<Record<string, string>> = {
   JavaScript: "https://developer.mozilla.org/en-US/docs/Web/JavaScript",
@@ -78,6 +109,8 @@ export interface EffortEstimate {
   readonly days: number;
   readonly hoursPerDay: number;
   readonly related?: RelatedLevel;
+  /** Multiplier applied to baseHours when the skill has an override; omitted when 1. */
+  readonly weight?: number;
 }
 
 export function baseHoursForDepth(depth: number): number {
@@ -123,16 +156,19 @@ export function estimateEffort(
   profile?: Profile,
 ): EffortEstimate {
   const baseHours = baseHoursForDepth(graph.depth(skill));
+  const weight = skillEffortWeight(skill.name);
+  const weightedBase = Math.round(baseHours * weight);
   const related = relatedLevel(graph, skill, profile);
   const hours = related
-    ? Math.max(MIN_HOURS, Math.round(baseHours * levelMultiplier(related.level)))
-    : baseHours;
+    ? Math.max(MIN_HOURS, Math.round(weightedBase * levelMultiplier(related.level)))
+    : Math.max(MIN_HOURS, weightedBase);
   return {
     baseHours,
     hours,
     days: hoursToDays(hours),
     hoursPerDay: HOURS_PER_DAY,
     related,
+    ...(weight !== 1 ? { weight } : {}),
   };
 }
 
@@ -145,12 +181,16 @@ export function describeStep(
   skill: Skill,
   serves: readonly Skill[],
   related?: RelatedLevel,
+  weight = 1,
 ): string {
   const parent = graph.parentOf(skill);
   const parts: string[] = [];
   parts.push(parent ? `Learn ${skill.name}, building on ${parent.name}.` : `Learn ${skill.name}, a foundation skill.`);
   if (serves.length > 0) {
     parts.push(`Needed for ${serves.map((s) => s.name).join(", ")}.`);
+  }
+  if (weight !== 1) {
+    parts.push(`Estimate raised because ${skill.name} is a heavier skill (×${weight}).`);
   }
   if (related) {
     parts.push(`Estimate reduced because your ${related.via} is level ${related.level}.`);

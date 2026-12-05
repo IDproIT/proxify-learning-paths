@@ -164,3 +164,14 @@ The first command should list the commits for that decision. The second should s
 * **Commits:** `c7b7215`, `3032b9c`
 * **Looking back:**
 ---
+### D11. Per-skill effort overrides on top of the depth+level rule
+* **When:** day 2
+* **Area:** data
+* **Context:** The D7 hours rule treated every skill at the same depth alike, so Kubernetes or Machine Learning got the same base as a narrower skill.
+* **Options considered:** leave the rule as-is; hand-tune hours for every skill; a small optional multiplier table on top of depth+level.
+* **Choice:** `SKILL_EFFORT_OVERRIDES` in `effort.ts` multiplies the depth-based base hours for a few heavyweight skills, then the existing level reduction and 4-hour floor still apply. Skills not in the table are unchanged. The step description names the multiplier. The table is deterministic and documented. Rust is not in `skills.json`, so it has no entry.
+* **Why:** Keeps the explainable rule and only adjusts skills that are clearly heavier than their graph depth suggests. Trade-off: the multipliers are still a heuristic, not measured learner data.
+* **Agent's role:** I asked for a richer effort model along these lines; the agent implemented the table, tests and this entry.
+* **Commits:**
+* **Looking back:** The table is a first cut; multipliers can be calibrated later without changing the rule.
+---

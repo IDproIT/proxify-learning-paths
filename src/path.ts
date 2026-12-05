@@ -133,7 +133,7 @@ export function buildPath(
       hours: effort.hours,
       days: effort.days,
       hoursPerDay: effort.hoursPerDay,
-      description: describeStep(graph, item.skill, item.serves, effort.related),
+      description: describeStep(graph, item.skill, item.serves, effort.related, effort.weight),
       serves: item.serves.map(ref),
       status: "todo",
     };

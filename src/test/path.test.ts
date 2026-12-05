@@ -8,7 +8,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   BASE_HOURS,
+  describeStep,
   estimateEffort,
+  skillEffortWeight,
   HOURS_PER_DAY,
   MIN_HOURS,
   officialDocs,
@@ -72,6 +74,25 @@ test("effort shrinks with a related profile level and never goes below the floor
     { skills: [{ name: "JavaScript", level: 5 }] },
   );
   assert.equal(expert.hours, MIN_HOURS); // 8 * 0.40 = 3.2, floored at 4
+});
+
+test("effort applies a documented per-skill override, then the level rule", () => {
+  assert.equal(skillEffortWeight("JavaScript"), 1);
+  assert.equal(skillEffortWeight("Machine Learning"), 2);
+  const ml = estimateEffort(graph, get("Machine Learning"));
+  assert.equal(ml.baseHours, BASE_HOURS.root);
+  assert.equal(ml.weight, 2);
+  assert.equal(ml.hours, 32); // 16 * 2
+  const k8s = estimateEffort(graph, get("Kubernetes"));
+  assert.equal(k8s.baseHours, BASE_HOURS.mid);
+  assert.equal(k8s.weight, 1.75);
+  assert.equal(k8s.hours, 18); // 10 * 1.75, rounded
+  assert.match(describeStep(graph, get("Kubernetes"), [], undefined, k8s.weight), /heavier skill \(×1\.75\)/);
+
+  const aws = estimateEffort(graph, get("AWS"), { skills: [{ name: "AWS", level: 4 }] });
+  assert.equal(aws.baseHours, BASE_HOURS.root);
+  assert.equal(aws.hours, 13); // round(16 * 1.5) = 24, then 24 * 0.55 = 13.2 → 13
+  assert.equal(aws.related?.via, "AWS");
 });
 
 test("resource slots use official docs only when the URL is known", () => {
