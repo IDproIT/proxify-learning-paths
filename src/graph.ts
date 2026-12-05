@@ -38,6 +38,11 @@ export class SkillGraph {
     return this.#byId.size;
   }
 
+  /** All skills, sorted by name. */
+  all(): Skill[] {
+    return [...this.#byId.values()].sort(byName);
+  }
+
   /** Look a skill up by numeric id or case-insensitive name. */
   find(query: string): Skill | undefined {
     const trimmed = query.trim();
