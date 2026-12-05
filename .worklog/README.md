@@ -123,7 +123,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `gap` reads the profile by default. `--known` replaces profile skills; `--target` replaces goal mapping. `--add` / `--remove` adjust the known set for this run only and never write the profile. `--no-profile` skips the file entirely. Targets from a goal are skill names and a small synonym table, matched with word boundaries, longest first. Missing skills are the unknown targets plus their unknown ancestors, in root-first `parent_id` order. Knowing a skill implies its prerequisites, except skills dropped by `--remove`.
 * **Why:** One command shows the core capability from a saved profile, while the old manual flags still work for demos and tests. A deterministic matcher needs no API key and stays in the zero-dependency toolchain; it will miss paraphrases, which the later agent feature can cover. Trade-off: goals must mention recognisable skill names or aliases.
 * **Agent's role:** I specified the default, override flags, ordering and matcher limits; the agent implemented them and drafted this log entry.
-* **Commits:** (will fill after commit)
+* **Commits:** `933cb60`, `78e7744`, `8402cd4`, `c8108b3`, `47f1a08`
 * **Looking back:** 
 
 ---
