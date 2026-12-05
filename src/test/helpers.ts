@@ -7,7 +7,7 @@ import { KEY_VARS } from "../llm.js";
  */
 export function cliEnv(home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
-  for (const name of [...KEY_VARS, "LP_LLM_BASE_URL", "LP_LLM_MODEL", "LP_LLM_TIMEOUT_MS", "LP_AGENT"]) {
+  for (const name of [...KEY_VARS, "LP_LLM_BASE_URL", "LP_LLM_MODEL", "LP_LLM_TIMEOUT_MS", "LP_LLM_PROVIDER", "LP_AGENT"]) {
     delete env[name];
   }
   return { ...env, LP_AGENT: "off", LEARNING_PATHS_HOME: home, ...extra };
