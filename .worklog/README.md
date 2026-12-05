@@ -175,3 +175,14 @@ The first command should list the commits for that decision. The second should s
 * **Commits:** `371deb1`
 * **Looking back:** The table is a first cut; multipliers can be calibrated later without changing the rule.
 ---
+### D12. More official documentation links, only after an HTTP check
+* **When:** day 2
+* **Area:** data
+* **Context:** Resource slots stay empty unless we have a confident official docs URL. Many starter-kit skills still had no link.
+* **Options considered:** leave the list as-is; add any plausible URL; add only official docs URLs that return HTTP 200 (following redirects).
+* **Choice:** Extended `OFFICIAL_DOCS` with official product or standards docs (Jenkins, Android, iOS, C++, JWT, Claude Code, and others). Each new URL was checked with `curl -sI` (and GET if HEAD was not 200), following redirects; a Jira `/docs/` path 404d and was replaced by the support root that returned 200. Skills with no single official docs site (for example DevOps, SQL as a generic topic) stay empty. No invented URLs.
+* **Why:** A wrong link is worse than an empty slot. Trade-off: coverage is still incomplete.
+* **Agent's role:** I asked for more official links with a live HTTP check; the agent verified each URL, dropped or replaced failures, and drafted this entry.
+* **Commits:**
+* **Looking back:** Same choice. A few skills still have no link because there is no single official docs URL.
+---

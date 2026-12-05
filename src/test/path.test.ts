@@ -99,6 +99,11 @@ test("resource slots use official docs only when the URL is known", () => {
   assert.equal(officialDocs("Next.js"), "https://nextjs.org/docs");
   assert.equal(officialDocs("DevOps"), undefined);
   assert.equal(officialDocs("Project Management"), undefined);
+  assert.equal(officialDocs("Jenkins"), "https://www.jenkins.io/doc/");
+  assert.equal(officialDocs("Jira"), "https://support.atlassian.com/jira-software-cloud/");
+  assert.equal(officialDocs("C++"), "https://isocpp.org/");
+  assert.equal(officialDocs("Claude Code"), "https://code.claude.com/docs/en/overview");
+  assert.equal(officialDocs("JWT"), "https://www.rfc-editor.org/rfc/rfc7519");
 });
 
 test("path generate from a profile writes v1 then v2 and keeps v1", async () => {
