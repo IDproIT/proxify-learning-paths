@@ -270,6 +270,25 @@ test("a transient failure followed by success is used, and JSON mode is dropped 
   assert.ok(!("response_format" in (bodies[1] ?? {})));
 });
 
+test("an invalid key reported as HTTP 400 (as xAI does) is still treated as a key problem", async () => {
+  let calls = 0;
+  const fetchImpl = (async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ error: "Incorrect API key provided." }), { status: 400 });
+  }) as unknown as typeof fetch;
+  const notices: string[] = [];
+  const client = createChatClient(
+    { apiKey: "k", baseUrl: "http://x.invalid/v1", model: "m", timeoutMs: 1000, retryDelayMs: 1 },
+    fetchImpl,
+  );
+  const session = new AgentSession({ client, notify: (m) => notices.push(m) });
+  assert.equal(await session.mapGoal(graph, "x"), undefined);
+  assert.equal(calls, 1);
+  assert.deepEqual(notices, [
+    "Agent unavailable (invalid or unauthorized API key, HTTP 400): using built-in goal matching.",
+  ]);
+});
+
 test("network errors are retried once and reported without leaking details", async () => {
   let calls = 0;
   const fetchImpl = (async () => {

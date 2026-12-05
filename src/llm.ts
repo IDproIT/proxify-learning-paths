@@ -131,8 +131,14 @@ function formatSeconds(ms: number): string {
   return `${Math.round(ms / 100) / 10}s`.replace(/\.0s$/, "s");
 }
 
-function httpError(status: number): LlmError {
-  if (status === 401 || status === 403) {
+const AUTH_HINT = /api[ _-]?key|authenticat|unauthori[sz]ed/i;
+
+/**
+ * Classify an HTTP failure. The body is only used to recognise a bad key (some providers,
+ * including xAI, answer an invalid key with HTTP 400); it is never shown or stored.
+ */
+function httpError(status: number, body = ""): LlmError {
+  if (status === 401 || status === 403 || (status === 400 && AUTH_HINT.test(body))) {
     return new LlmError("auth", `invalid or unauthorized API key, HTTP ${status}`, status);
   }
   if (status === 429) return new LlmError("rate-limit", "rate limited, HTTP 429", status);
@@ -202,8 +208,9 @@ async function requestOnce(
       signal: controller.signal,
     });
     if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw httpError(response.status);
+      const body = response.status === 400 ? (await response.text().catch(() => "")).slice(0, 2000) : "";
+      if (response.status !== 400) await response.body?.cancel().catch(() => undefined);
+      throw httpError(response.status, body);
     }
     let data: unknown;
     try {
@@ -248,7 +255,7 @@ export function createChatClient(config: LlmConfig, fetchImpl: typeof fetch = fe
           return extractJson(await requestOnce(config, build(jsonMode), fetchImpl));
         } catch (err) {
           if (!(err instanceof LlmError)) throw err;
-          if (jsonMode && (err.status === 400 || err.status === 422)) {
+          if (jsonMode && err.kind === "http" && (err.status === 400 || err.status === 422)) {
             jsonMode = false;
             continue;
           }
