@@ -132,21 +132,48 @@ Each saved path records `agent: {used, model, error?}`, and `path show` prints i
 
 Set an API key in your shell. Never put it in the repo or in the profile.
 
+OpenAI or xAI (OpenAI-compatible `/chat/completions`):
+
 ```bash
 export LP_LLM_API_KEY=...        # or OPENAI_API_KEY / XAI_API_KEY / GROK_API_KEY
 # optional:
-export LP_LLM_BASE_URL=https://api.x.ai/v1   # default: https://api.openai.com/v1
-export LP_LLM_MODEL=grok-4.7                 # default: gpt-5.4-mini (grok-4.7 on api.x.ai)
+export LP_LLM_PROVIDER=xai       # or openai; see precedence below
+export LP_LLM_BASE_URL=https://api.x.ai/v1
+export LP_LLM_MODEL=grok-4.7
+export LP_LLM_TIMEOUT_MS=15000
+```
+
+Claude (native Anthropic Messages API):
+
+```bash
+export LP_LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=...     # or LP_LLM_API_KEY
+# optional:
+export LP_LLM_MODEL=claude-haiku-5-5    # default; also e.g. claude-sonnet-5-5
 export LP_LLM_TIMEOUT_MS=15000
 ```
 
 | Variable | Meaning |
 | --- | --- |
-| `LP_LLM_API_KEY` | API key. Falls back to `OPENAI_API_KEY`, then `XAI_API_KEY`, then `GROK_API_KEY`. |
-| `LP_LLM_BASE_URL` | OpenAI-compatible base URL (`{base}/chat/completions`). Defaults to `https://api.openai.com/v1`, or `https://api.x.ai/v1` when the key came from `XAI_API_KEY` / `GROK_API_KEY`. |
-| `LP_LLM_MODEL` | Model name. Defaults to `gpt-5.4-mini`, or `grok-4.7` for `api.x.ai`. |
+| `LP_LLM_PROVIDER` | `anthropic`, `openai` or `xai`. When set, this chooses the API. |
+| `LP_LLM_API_KEY` | Generic API key. If set, it is used for whichever provider was chosen. |
+| `ANTHROPIC_API_KEY` | Anthropic Developer API key, used when the provider is `anthropic` and `LP_LLM_API_KEY` is unset. |
+| `OPENAI_API_KEY` | OpenAI key, used when the provider is `openai` and `LP_LLM_API_KEY` is unset. |
+| `XAI_API_KEY` / `GROK_API_KEY` | xAI keys, used when the provider is `xai` and `LP_LLM_API_KEY` is unset. |
+| `LP_LLM_BASE_URL` | Override the API base. Defaults: OpenAI `https://api.openai.com/v1`, xAI `https://api.x.ai/v1`, Anthropic `https://api.anthropic.com/v1`. |
+| `LP_LLM_MODEL` | Model name. Defaults: `gpt-5.4-mini` (OpenAI), `grok-4.7` (xAI), `claude-haiku-5-5` (Anthropic). |
 | `LP_LLM_TIMEOUT_MS` | Per-request timeout, default 15000. |
 | `LP_AGENT=off` | Disable the agent. `--no-agent` does the same for one command. |
+
+Provider detection (first match):
+
+1. `LP_LLM_PROVIDER` if set (`anthropic`, `openai` or `xai`).
+2. Else the host of `LP_LLM_BASE_URL`: `api.anthropic.com` → anthropic, `api.x.ai` → xai, any other host → OpenAI-compatible.
+3. Else infer from keys. If several vendor keys are set, this order is used: `LP_LLM_API_KEY` (treated as OpenAI-compatible) > `OPENAI_API_KEY` > `ANTHROPIC_API_KEY` > `XAI_API_KEY` > `GROK_API_KEY`.
+
+So `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` together, with no `LP_LLM_PROVIDER`, talk to OpenAI. To use Claude in that situation, set `LP_LLM_PROVIDER=anthropic`. A localhost or other custom base URL is treated as OpenAI-compatible unless you also set `LP_LLM_PROVIDER` (needed for the Anthropic mock). Once the provider is known, `LP_LLM_API_KEY` overrides that provider's own key.
+
+Anthropic uses the native Messages API (`POST /v1/messages`) with headers `x-api-key`, `anthropic-version: 2026-10-21` and `content-type: application/json`. There is no JSON `response_format`; the client asks for JSON in the system prompt and prefills the assistant turn with `{`. The default model `claude-haiku-5-5` comes from Anthropic's models overview (classification, extraction, routing); `LP_LLM_MODEL` overrides it.
 
 What is sent: the goal text, skill names, and your profile skills with levels and
 years. Nothing else, and the key is never printed or stored.
@@ -154,26 +181,28 @@ years. Nothing else, and the key is never printed or stored.
 ### When the agent fails
 
 A missing key, network error, invalid key (401/403), rate limit (429), timeout,
-5xx, malformed JSON or a reply with no valid skills never stops the command. The
-built-in behaviour runs, a one-line notice goes to stderr, and the exit code stays 0:
+5xx, Anthropic 529 (overloaded), malformed JSON or a reply with no valid skills
+never stops the command. The built-in behaviour runs, a one-line notice that
+names the provider goes to stderr, and the exit code stays 0:
 
 ```
-Agent unavailable (timeout after 15s): using built-in goal matching.
-Agent unavailable (invalid or unauthorized API key, HTTP 401): using built-in step descriptions.
+Agent unavailable (anthropic: timeout after 15s): using built-in goal matching.
+Agent unavailable (openai: invalid or unauthorized API key, HTTP 401): using built-in step descriptions.
 ```
 
-Requests retry once on 429, 5xx and network errors (not on timeouts). The saved
+Requests retry once on 429, 5xx, 529 and network errors (not on timeouts). The saved
 path then shows `Agent: not used (<reason>)`.
 
 ### Demo without a key (mock)
 
-`npm run demo:mock` starts a **mock** OpenAI-compatible server on
-`127.0.0.1:8787`. It is not a language model: it answers from a few keyword rules
-and templates, and labels its output `MOCK`. It is for tests and screen recordings.
+`npm run demo:mock` starts a **mock** server on `127.0.0.1:8787`. It is not a
+language model: it answers from a few keyword rules and templates, and labels
+its output `MOCK`. It is for tests and screen recordings. It serves both
+OpenAI-compatible `/v1/chat/completions` and Anthropic-shaped `/v1/messages`.
 
 ```bash
-# terminal 1
-npm run demo:mock                 # add: -- --mode 401|429|500|timeout|malformed|unknown-skills
+# terminal 1 (OpenAI-compatible mock)
+npm run demo:mock                 # add: -- --mode 401|429|500|529|timeout|malformed|unknown-skills
 
 # terminal 2
 export LP_LLM_API_KEY=mock-key
@@ -182,7 +211,20 @@ npm start -- profile set-goal "Build an online shop and a mobile app"
 npm start -- path generate
 ```
 
-Using a different key against the mock (for example `LP_LLM_API_KEY=wrong`) shows
+Claude against the same mock:
+
+```bash
+# terminal 1
+npm run demo:mock -- --provider anthropic
+
+# terminal 2
+export LP_LLM_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=mock-key
+export LP_LLM_BASE_URL=http://127.0.0.1:8787/v1
+npm start -- path generate
+```
+
+Using a different key against the mock (for example `ANTHROPIC_API_KEY=wrong`) shows
 the invalid-key fallback.
 
 ## Decisions
