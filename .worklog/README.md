@@ -169,3 +169,17 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** 
 
 ---
+
+### D9b. Native Anthropic (Claude) Messages API
+
+* **When:** day 2
+* **Area:** agent
+* **Context:** The agent already talks to OpenAI-compatible `/chat/completions` (OpenAI and xAI). Before pushing, native Anthropic/Claude support was required, using the official Messages API rather than a compatibility wrapper, with the same two jobs, validation and fallback.
+* **Options considered:** Treat Anthropic as another OpenAI-compatible base URL; call `POST /v1/messages` with native `fetch`; add the official Anthropic SDK (rejected: zero runtime dependencies).
+* **Choice:** A provider abstraction behind the same `AgentSession`, so both families share validation and fallback. Provider detection, first match: (1) `LP_LLM_PROVIDER=anthropic|openai|xai`; (2) else `LP_LLM_BASE_URL` host `api.anthropic.com` → anthropic, `api.x.ai` → xai, any other host → openai-compatible; (3) else infer from keys, and when several vendor keys are set use this order: `LP_LLM_API_KEY` (treated as OpenAI-compatible) > `OPENAI_API_KEY` > `ANTHROPIC_API_KEY` > `XAI_API_KEY` > `GROK_API_KEY`. Once the provider is known, `LP_LLM_API_KEY` overrides that provider's own key. Anthropic calls `POST https://api.anthropic.com/v1/messages` with headers `x-api-key`, `anthropic-version: 2026-10-21` and `content-type: application/json` (no `Authorization`), body `{model, max_tokens, system, messages}`, and parses `content[].text`. The default model is `claude-haiku-5-5` from Anthropic's models overview (classification, extraction, routing); `LP_LLM_MODEL` overrides it. There is no `response_format`, so the system prompt requires JSON only, and the assistant turn is prefilled with `{`. A 529 `overloaded_error` is retried like 5xx. Every failure still prints a one-line stderr notice that names the provider, falls back to built-in behaviour, exits 0, and never prints the key. The mock server also serves `/v1/messages` (including 401, 429, 529, timeout, malformed); `npm run demo:mock -- --provider anthropic` prints the Claude env vars. Checked against Anthropic's official Messages, errors, versioning and models documentation.
+* **Why:** Official docs still accept a Developer API key in `x-api-key` (`Authorization: Bearer` is also valid, and is required for access tokens). Sending only `x-api-key` matches the requested native key flow and lets tests assert that no `Authorization` header is sent. Haiku 5.5 is the documented fit for this extraction-style work; another Claude model is one env var away. Trade-off: a custom base URL that is not `api.anthropic.com` needs `LP_LLM_PROVIDER=anthropic` (the localhost mock included).
+* **Agent's role:** I specified native Messages API support, detection precedence, failure handling, tests and docs; the agent checked the official pages, implemented the client and drafted this entry.
+* **Commits:**
+* **Looking back:** 
+
+---
