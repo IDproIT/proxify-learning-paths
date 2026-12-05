@@ -11,6 +11,7 @@ import { mapGoalToSkills } from "../goal.js";
 import { SkillGraph } from "../graph.js";
 import { initProfile, loadProfile, saveProfile } from "../profile.js";
 import { loadSkills } from "../skills.js";
+import { cliEnv } from "./helpers.js";
 
 const graph = new SkillGraph(await loadSkills());
 const get = (name: string) => {
@@ -170,7 +171,7 @@ test("CLI gap reads LEARNING_PATHS_HOME and does not write the profile", async (
   );
   const before = await readFile(path, "utf8");
   const { stdout } = await execFileAsync(process.execPath, [cli, "gap", "--add", "Jest"], {
-    env: { ...process.env, LEARNING_PATHS_HOME: home },
+    env: cliEnv(home),
   });
   assert.match(stdout, /Known:\s+JavaScript, Jest  \(from profile; --add Jest\)/);
   assert.match(stdout, /Targets:\s+Next\.js  \(from goal: "Ship a Next\.js storefront"\)/);

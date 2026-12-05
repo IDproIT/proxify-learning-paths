@@ -24,6 +24,7 @@ import {
 } from "../progress.js";
 import { saveProfile } from "../profile.js";
 import { loadSkills } from "../skills.js";
+import { cliEnv } from "./helpers.js";
 
 const execFileAsync = promisify(execFile);
 const cli = fileURLToPath(new URL("../index.js", import.meta.url));
@@ -142,7 +143,7 @@ test("CLI progress done, status and carry-over after a goal change", async () =>
     { skills: [{ name: "JavaScript", level: 4 }], goal: "Ship a Next.js storefront with Jest" },
     join(home, "profile.json"),
   );
-  const env = { ...process.env, LEARNING_PATHS_HOME: home };
+  const env = cliEnv(home);
   await execFileAsync(process.execPath, [cli, "path", "generate"], { env });
   const done = await execFileAsync(process.execPath, [cli, "progress", "done", "1"], { env });
   assert.match(done.stdout, /Marked step 1 \(Node\.js\) as done/);
@@ -171,7 +172,7 @@ test("CLI progress done, status and carry-over after a goal change", async () =>
 
 test("progress errors when no path exists or the step is unknown", async () => {
   const home = await tempHome();
-  const env = { ...process.env, LEARNING_PATHS_HOME: home };
+  const env = cliEnv(home);
   await assert.rejects(
     () => execFileAsync(process.execPath, [cli, "progress", "status"], { env }),
     /No learning paths found/,

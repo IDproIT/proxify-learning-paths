@@ -28,6 +28,7 @@ import {
 } from "../path.js";
 import { saveProfile } from "../profile.js";
 import { loadSkills } from "../skills.js";
+import { cliEnv } from "./helpers.js";
 
 const execFileAsync = promisify(execFile);
 const cli = fileURLToPath(new URL("../index.js", import.meta.url));
@@ -154,7 +155,7 @@ test("CLI path generate uses LEARNING_PATHS_HOME and path show reads the latest"
     { skills: [{ name: "JavaScript", level: 4 }], goal: "Ship a Next.js storefront" },
     join(home, "profile.json"),
   );
-  const env = { ...process.env, LEARNING_PATHS_HOME: home };
+  const env = cliEnv(home);
   const first = await execFileAsync(process.execPath, [cli, "path", "generate"], { env });
   assert.match(first.stdout, /Generated learning path v1/);
   assert.match(first.stdout, /1\. Node\.js  \[todo]/);
