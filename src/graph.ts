@@ -58,6 +58,15 @@ export class SkillGraph {
     return [...(this.#children.get(skill.id) ?? [])].sort(byName);
   }
 
+  /** Number of ancestors (0 for a root skill). */
+  depth(skill: Skill): number {
+    return this.prerequisites(skill).length;
+  }
+
+  parentOf(skill: Skill): Skill | undefined {
+    return skill.parent_id === null ? undefined : this.#byId.get(skill.parent_id);
+  }
+
   /** Prerequisite chain of a skill, root first, excluding the skill itself. */
   prerequisites(skill: Skill): Skill[] {
     const chain: Skill[] = [];
