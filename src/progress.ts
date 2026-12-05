@@ -8,6 +8,8 @@ export interface MarkResult {
   readonly step: PathStep;
   readonly alreadyDone: boolean;
   readonly alreadyTodo: boolean;
+  /** True when the step is already at the requested percent (no write needed). */
+  readonly unchanged?: boolean;
 }
 
 export interface ProgressStatus {
@@ -47,29 +49,93 @@ function replaceStep(path: LearningPath, updated: PathStep): LearningPath {
   return { ...path, steps: path.steps.map((step) => (step.order === updated.order ? updated : step)) };
 }
 
+/** 0–100. Done steps are 100; omitted percent on a todo step is 0. */
+export function stepPercent(step: PathStep): number {
+  if (step.status === "done") return 100;
+  return step.percent !== undefined && step.percent > 0 ? step.percent : 0;
+}
+
+/** Hours still left on a step, weighted by percent complete (one decimal). */
+export function remainingHoursFor(step: PathStep): number {
+  return Math.round((step.hours * (100 - stepPercent(step))) / 10) / 10;
+}
+
+export function completedHoursFor(step: PathStep): number {
+  return Math.round((step.hours * stepPercent(step)) / 10) / 10;
+}
+
+export function parseStepPercent(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^[0-9]+$/.test(trimmed)) {
+    throw new PathError("--percent must be an integer from 0 to 100");
+  }
+  const n = Number(trimmed);
+  if (n < 0 || n > 100) throw new PathError("--percent must be an integer from 0 to 100");
+  return n;
+}
+
+function withoutPercent(step: PathStep): PathStep {
+  const { percent: _ignored, ...rest } = step;
+  return rest;
+}
+
+function withoutCompletedAt(step: PathStep): PathStep {
+  const { completedAt: _ignored, ...rest } = step;
+  return rest;
+}
+
 export function markStepDone(
   path: LearningPath,
   token: string,
   completedAt = new Date().toISOString(),
+  percent?: number,
 ): MarkResult {
-  const step = findStep(path, token);
-  if (step.status === "done") {
-    return { path, step, alreadyDone: true, alreadyTodo: false };
+  if (percent !== undefined && (!Number.isInteger(percent) || percent < 0 || percent > 100)) {
+    throw new PathError("--percent must be an integer from 0 to 100");
   }
-  const updated: PathStep = { ...step, status: "done", completedAt };
-  const next = replaceStep(path, updated);
-  return { path: next, step: updated, alreadyDone: false, alreadyTodo: false };
+  const step = findStep(path, token);
+  const target = percent === undefined ? 100 : percent;
+  if (target === 100) {
+    if (step.status === "done") {
+      return { path, step, alreadyDone: true, alreadyTodo: false, unchanged: true };
+    }
+    const updated: PathStep = { ...withoutPercent(step), status: "done", completedAt };
+    return { path: replaceStep(path, updated), step: updated, alreadyDone: false, alreadyTodo: false };
+  }
+  if (target === 0) {
+    if (step.status === "todo" && stepPercent(step) === 0) {
+      return { path, step, alreadyDone: false, alreadyTodo: true, unchanged: true };
+    }
+    const updated: PathStep = { ...withoutPercent(withoutCompletedAt(step)), status: "todo" };
+    return { path: replaceStep(path, updated), step: updated, alreadyDone: false, alreadyTodo: false };
+  }
+  if (step.status !== "done" && step.percent === target) {
+    return { path, step, alreadyDone: false, alreadyTodo: false, unchanged: true };
+  }
+  const updated: PathStep = { ...withoutCompletedAt(step), status: "todo", percent: target };
+  return { path: replaceStep(path, updated), step: updated, alreadyDone: false, alreadyTodo: false };
 }
 
 export function markStepUndo(path: LearningPath, token: string): MarkResult {
   const step = findStep(path, token);
-  if (step.status !== "done") {
-    return { path, step, alreadyDone: false, alreadyTodo: true };
+  if (step.status === "todo" && stepPercent(step) === 0) {
+    return { path, step, alreadyDone: false, alreadyTodo: true, unchanged: true };
   }
-  const { completedAt: _ignored, ...rest } = step;
-  const updated: PathStep = { ...rest, status: "todo" };
-  const next = replaceStep(path, updated);
-  return { path: next, step: updated, alreadyDone: false, alreadyTodo: false };
+  const updated: PathStep = { ...withoutPercent(withoutCompletedAt(step)), status: "todo" };
+  return { path: replaceStep(path, updated), step: updated, alreadyDone: false, alreadyTodo: false };
+}
+
+export function addStepNote(
+  path: LearningPath,
+  token: string,
+  text: string,
+  at = new Date().toISOString(),
+): { readonly path: LearningPath; readonly step: PathStep } {
+  const trimmed = text.trim();
+  if (trimmed === "") throw new PathError("A note cannot be empty");
+  const step = findStep(path, token);
+  const updated: PathStep = { ...step, notes: [...(step.notes ?? []), { text: trimmed, at }] };
+  return { path: replaceStep(path, updated), step: updated };
 }
 
 /** Prerequisite skill ids of a step that also appear as steps in this path. */
@@ -96,8 +162,8 @@ export function computeProgress(graph: SkillGraph, path: LearningPath): Progress
   const ready = remaining.filter((step) => unmetPathPrerequisites(graph, path, step).length === 0);
   const next = ready[0] ?? remaining[0];
   const blockedBy = next && ready[0] === undefined ? unmetPathPrerequisites(graph, path, next) : [];
-  const doneHours = done.reduce((sum, step) => sum + step.hours, 0);
-  const remainingHours = remaining.reduce((sum, step) => sum + step.hours, 0);
+  const doneHours = path.steps.reduce((sum, step) => sum + completedHoursFor(step), 0);
+  const remainingHours = path.steps.reduce((sum, step) => sum + remainingHoursFor(step), 0);
   const totalSteps = path.steps.length;
   const totalHours = path.totalHours;
   return {
@@ -123,6 +189,11 @@ export function formatProgress(graph: SkillGraph, path: LearningPath): string {
     "",
   ];
 
+  const formatNotes = (step: (typeof path.steps)[number]): void => {
+    if (!step.notes) return;
+    for (const note of step.notes) lines.push(`     Note (${note.at}): ${note.text}`);
+  };
+
   if (status.done.length === 0) {
     lines.push("Done: (none)");
   } else {
@@ -130,6 +201,7 @@ export function formatProgress(graph: SkillGraph, path: LearningPath): string {
     for (const step of status.done) {
       const when = step.completedAt ? `  (completed ${step.completedAt})` : "";
       lines.push(`  ${step.order}. ${step.skill.name}${when}`);
+      formatNotes(step);
     }
   }
 
@@ -142,9 +214,16 @@ export function formatProgress(graph: SkillGraph, path: LearningPath): string {
     );
     lines.push(`     ${formatDuration(status.next.hours, status.next.hoursPerDay)}`);
   } else {
-    lines.push(`Next: ${status.next.order}. ${status.next.skill.name}  [${status.next.status}]  ${formatDuration(status.next.hours, status.next.hoursPerDay)}`);
+    const badge = status.next.percent !== undefined ? `${status.next.percent}%` : status.next.status;
+    const left = remainingHoursFor(status.next);
+    const duration =
+      left !== status.next.hours
+        ? `${formatDuration(left, status.next.hoursPerDay)} remaining of ${formatDuration(status.next.hours, status.next.hoursPerDay)}`
+        : formatDuration(status.next.hours, status.next.hoursPerDay);
+    lines.push(`Next: ${status.next.order}. ${status.next.skill.name}  [${badge}]  ${duration}`);
     if (status.next.description) lines.push(`     ${status.next.description}`);
     if (status.next.resource) lines.push(`     Resource: ${status.next.resource}`);
+    formatNotes(status.next);
   }
 
   lines.push("");
@@ -153,9 +232,14 @@ export function formatProgress(graph: SkillGraph, path: LearningPath): string {
   } else {
     lines.push("Remaining:");
     for (const step of status.remaining) {
-      lines.push(
-        `  ${step.order}. ${step.skill.name}  [${step.status}]  ${formatDuration(step.hours, step.hoursPerDay)}`,
-      );
+      const badge = step.percent !== undefined ? `${step.percent}%` : step.status;
+      const left = remainingHoursFor(step);
+      const duration =
+        left !== step.hours
+          ? `${formatDuration(left, step.hoursPerDay)} remaining of ${formatDuration(step.hours, step.hoursPerDay)}`
+          : formatDuration(step.hours, step.hoursPerDay);
+      lines.push(`  ${step.order}. ${step.skill.name}  [${badge}]  ${duration}`);
+      formatNotes(step);
     }
   }
 

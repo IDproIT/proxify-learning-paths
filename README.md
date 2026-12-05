@@ -43,7 +43,9 @@ npm start -- path generate --known JavaScript --target "Next.js,Jest"
 
 # progress: mark steps done on the latest path (or --version N), then check what's next
 npm start -- progress done 1
+npm start -- progress done 1 --percent 50
 npm start -- progress done "Node.js"
+npm start -- progress note 1 "finished the intro"
 npm start -- progress status
 npm start -- progress show --version 1
 npm start -- progress undo 1
@@ -84,31 +86,38 @@ under `$LEARNING_PATHS_HOME/paths/` (default `~/.learning-paths/paths/`).
 Older versions are never overwritten. Each step is a missing skill with a
 status of `todo`, a short description, the targets it serves, and an effort
 estimate: 16 hours for a root skill, 10 hours at depth 1, 8 hours deeper in
-the graph. If you already have a profile level on that skill or a closer
-ancestor, the estimate is reduced by 15% per level above 1 (level 5 keeps
-40%), with a floor of 4 hours. Days are shown at 4 hours per day. A resource
-slot is filled only when we have a known official-docs URL; otherwise it is
-left empty for the later agent feature. `path show` prints the latest version
+the graph. A few heavyweight skills (for example Kubernetes, Machine
+Learning, major cloud platforms) then get a documented multiplier in
+`effort.ts` before any level reduction. If you already have a profile level
+on that skill or a closer ancestor, the estimate is reduced by 15% per level
+above 1 (level 5 keeps 40%), with a floor of 4 hours. Days are shown at 4
+hours per day. A resource slot is filled only when we have a known
+official-docs URL; otherwise it is left empty. `path show` prints the latest version
 (`--version N` selects an older one). `path list` summarises saved versions.
 If a regenerate produces the same steps as the latest path, the new file
 notes that nothing changed.
 
 `progress done` and `progress undo` take a step number or a skill name
 (case-insensitive) and default to the latest path, or `--version N`. They
-update that version's `path-v<N>.json` atomically, setting `status` and
-`completedAt` on the step. Older versions are left alone unless you point a
-progress command at them. Marking an already-done step is a no-op.
-`progress status` (also `progress show`) lists done steps, the next todo
-whose prerequisites in the path are done, remaining steps, remaining effort,
-and percent complete (by steps and by hours).
+update that version's `path-v<N>.json` atomically. `progress done 1` marks
+the step fully done (`status` and `completedAt`). `progress done 1 --percent
+50` stores 50% complete (still `todo` until 100). `progress note 1 "text"`
+appends a timestamped note. `progress undo` clears done/percent but keeps
+notes. Older versions are left alone unless you point a progress command at
+them. Marking an already-done step, or the same percent again, is a no-op.
+`progress status` (also `progress show`) lists done steps, the next step
+whose path prerequisites are fully done, remaining steps (with any percent
+and notes), remaining effort weighted by percent complete, and overall
+percent (by fully done steps, and by hours including partial work).
 
 Completing a step does not add it to the profile, and `gap` / `path generate`
 still take known skills from the profile (or `--known`). When you generate a
-new path after a profile or goal change, steps that were done in the latest
-previous version are copied onto the new one when the skill id is still
-present, including `completedAt`. Done skills that no longer appear are
-reported as dropped, and the older file is not modified. Add the skill to
-your profile if you want later gap analysis to treat it as already known.
+new path after a profile or goal change, done status, percent complete and
+notes from the latest previous version are copied onto the new one when the
+skill id is still present, including `completedAt`. Skills with progress that
+no longer appear are reported as dropped, and the older file is not
+modified. Add the skill to your profile if you want later gap analysis to
+treat it as already known.
 
 ## Agent (optional LLM)
 

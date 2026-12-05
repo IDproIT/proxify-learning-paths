@@ -49,6 +49,6 @@ The five cores and the optional agent (OpenAI-compatible and native Anthropic, w
 
 - A web UI or small HTTP API over the existing library functions.
 - An opt-in that adds a completed path step to the profile, so later gap analysis treats it as known.
-- More official docs URLs, still only after a live HTTP check; never invent a link.
-- A richer, still deterministic, effort model for heavyweight skills.
+- More official docs URLs, still only after a live HTTP check; never invent a link. Generic topics (DevOps, SQL as a category) stay empty on purpose.
+- Calibrate or extend the per-skill effort override table in `effort.ts` if estimates feel off.
 - Further LLM providers, still behind the same `AgentSession` and validation.

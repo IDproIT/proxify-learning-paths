@@ -43,6 +43,11 @@ export interface PathSkillRef {
   readonly name: string;
 }
 
+export interface StepNote {
+  readonly text: string;
+  readonly at: string;
+}
+
 export interface PathStep {
   readonly order: number;
   readonly skill: PathSkillRef;
@@ -55,6 +60,9 @@ export interface PathStep {
   readonly status: StepStatus;
   readonly completedAt?: string;
   readonly tip?: StepTip;
+  /** 1–99 when work is in progress. Omitted when todo (0%) or done (100%). */
+  readonly percent?: number;
+  readonly notes?: readonly StepNote[];
 }
 
 export interface ProgressTransfer {
@@ -337,7 +345,13 @@ function parseStep(item: unknown, index: number): PathStep {
     serves,
     status,
   };
-  const extra: { resource?: string; completedAt?: string; tip?: StepTip } = {};
+  const extra: {
+    resource?: string;
+    completedAt?: string;
+    tip?: StepTip;
+    percent?: number;
+    notes?: StepNote[];
+  } = {};
   if (typeof v["resource"] === "string" && v["resource"].trim() !== "") extra.resource = v["resource"];
   if (typeof v["completedAt"] === "string" && v["completedAt"].trim() !== "") {
     extra.completedAt = v["completedAt"];
@@ -346,6 +360,29 @@ function parseStep(item: unknown, index: number): PathStep {
   if (typeof tip === "object" && tip !== null) {
     const text = (tip as Record<string, unknown>)["text"];
     if (typeof text === "string" && text.trim() !== "") extra.tip = { text, source: "agent" };
+  }
+  const percent = v["percent"];
+  if (percent !== undefined) {
+    if (!Number.isInteger(percent) || (percent as number) < 1 || (percent as number) > 99) {
+      throw new PathError(`Path step ${index + 1} has invalid percent`);
+    }
+    extra.percent = percent as number;
+  }
+  const notes = v["notes"];
+  if (notes !== undefined) {
+    if (!Array.isArray(notes)) throw new PathError(`Path step ${index + 1} has invalid notes`);
+    const parsed: StepNote[] = [];
+    for (const item of notes) {
+      if (typeof item !== "object" || item === null) {
+        throw new PathError(`Path step ${index + 1} has invalid notes`);
+      }
+      const note = item as Record<string, unknown>;
+      if (typeof note["text"] !== "string" || note["text"].trim() === "" || typeof note["at"] !== "string" || note["at"].trim() === "") {
+        throw new PathError(`Path step ${index + 1} has invalid notes`);
+      }
+      parsed.push({ text: note["text"].trim(), at: note["at"] });
+    }
+    if (parsed.length > 0) extra.notes = parsed;
   }
   return Object.keys(extra).length > 0 ? { ...step, ...extra } : step;
 }
@@ -402,22 +439,41 @@ export function applyAgentOutput(
   return { ...draft, steps, agent };
 }
 
-/** Copy done status (and completedAt) from a previous path onto matching skill ids. */
-export function applyProgressCarryOver(draft: PathDraft, previous: LearningPath): PathDraft {
-  const previousDone = previous.steps.filter((step) => step.status === "done");
-  const doneById = new Map(previousDone.map((step) => [step.skill.id, step]));
-  const newIds = new Set(draft.steps.map((step) => step.skill.id));
-  const steps = draft.steps.map((step) => {
-    const prior = doneById.get(step.skill.id);
-    if (!prior) return step;
-    return {
-      ...step,
-      status: "done" as const,
+function hasStoredProgress(step: PathStep): boolean {
+  return step.status === "done" || (step.percent !== undefined && step.percent > 0) || (step.notes !== undefined && step.notes.length > 0);
+}
+
+function withCarriedProgress(step: PathStep, prior: PathStep): PathStep {
+  let next: PathStep = { ...step };
+  if (prior.status === "done") {
+    next = {
+      ...next,
+      status: "done",
       ...(prior.completedAt !== undefined ? { completedAt: prior.completedAt } : {}),
     };
+  } else if (prior.percent !== undefined && prior.percent > 0) {
+    next = { ...next, status: "todo", percent: prior.percent };
+  }
+  if (prior.notes && prior.notes.length > 0) next = { ...next, notes: prior.notes };
+  return next;
+}
+
+/** Copy done/percent/notes from a previous path onto matching skill ids. */
+export function applyProgressCarryOver(draft: PathDraft, previous: LearningPath): PathDraft {
+  const previousById = new Map(previous.steps.map((step) => [step.skill.id, step]));
+  const newIds = new Set(draft.steps.map((step) => step.skill.id));
+  const steps = draft.steps.map((step) => {
+    const prior = previousById.get(step.skill.id);
+    if (!prior || !hasStoredProgress(prior)) return step;
+    return withCarriedProgress(step, prior);
   });
-  const carried = steps.filter((step) => step.status === "done" && doneById.has(step.skill.id));
-  const droppedSkills = previousDone.filter((step) => !newIds.has(step.skill.id)).map((step) => step.skill);
+  const carried = steps.filter((step) => {
+    const prior = previousById.get(step.skill.id);
+    return prior !== undefined && hasStoredProgress(prior);
+  });
+  const droppedSkills = previous.steps
+    .filter((step) => hasStoredProgress(step) && !newIds.has(step.skill.id))
+    .map((step) => step.skill);
   return {
     ...draft,
     steps,
@@ -509,14 +565,20 @@ export function formatPath(path: LearningPath, file: string): string {
   } else {
     for (const step of path.steps) {
       const serves = step.serves.map((s) => s.name).join(", ");
+      const badge = step.status === "done" ? "done" : step.percent !== undefined ? `${step.percent}%` : "todo";
       lines.push(
-        `  ${step.order}. ${step.skill.name}  [${step.status}]  ${formatDuration(step.hours, step.hoursPerDay)}`,
+        `  ${step.order}. ${step.skill.name}  [${badge}]  ${formatDuration(step.hours, step.hoursPerDay)}`,
       );
       if (step.description) lines.push(`     ${step.description}`);
       if (step.tip) lines.push(`     Tip (agent): ${step.tip.text}`);
       if (step.resource) lines.push(`     Resource: ${step.resource}`);
       if (step.status === "done" && step.completedAt) {
         lines.push(`     Completed ${step.completedAt}`);
+      }
+      if (step.notes) {
+        for (const note of step.notes) {
+          lines.push(`     Note (${note.at}): ${note.text}`);
+        }
       }
     }
     lines.push("");
@@ -528,12 +590,18 @@ export function formatPath(path: LearningPath, file: string): string {
   }
   if (path.carriedOver && path.carriedOver.skills.length > 0) {
     const names = path.carriedOver.skills.map((s) => s.name).join(", ");
-    lines.push(`Carried over from v${path.carriedOver.fromVersion} as done: ${names}`);
+    const labels = path.carriedOver.skills.map((skill) => {
+      const step = path.steps.find((s) => s.skill.id === skill.id);
+      if (step?.status === "done") return `${skill.name} (done)`;
+      if (step?.percent !== undefined) return `${skill.name} (${step.percent}%)`;
+      return `${skill.name} (notes)`;
+    });
+    lines.push(`Carried over from v${path.carriedOver.fromVersion}: ${labels.join(", ")}`);
   }
   if (path.dropped && path.dropped.skills.length > 0) {
     const names = path.dropped.skills.map((s) => s.name).join(", ");
     lines.push(
-      `Dropped (done in v${path.dropped.fromVersion}, no longer in this path): ${names}`,
+      `Dropped (progress in v${path.dropped.fromVersion}, no longer in this path): ${names}`,
     );
   }
   return lines.join("\n");

@@ -39,7 +39,7 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | CLI (fastest 3-min demo of all cores) |
 | Coding agent(s) and model(s) | Grok Bot |
 | LLM used in the agent feature | Optional: OpenAI-compatible (OpenAI, xAI) or native Anthropic; built-in fallback if a call fails |
-| Extensions built, if any | none |
+| Extensions built, if any | Partial progress (`--percent`) and step notes; per-skill effort overrides |
 
 ## Decisions
 
@@ -162,7 +162,7 @@ The first command should list the commits for that decision. The second should s
 * **Why:** One file is easy for reviewers and for a future agent to find. Trade-off: it is not a hook or plugin pack for a specific tool.
 * **Agent's role:** I asked for the file and the points it must cover; the agent drafted it.
 * **Commits:** `c7b7215`, `3032b9c`
-* **Looking back:**
+* **Looking back:** Same choice. One root file is enough for reviewers and a future agent.
 ---
 ### D11. Per-skill effort overrides on top of the depth+level rule
 * **When:** day 2
@@ -185,4 +185,15 @@ The first command should list the commits for that decision. The second should s
 * **Agent's role:** I asked for more official links with a live HTTP check; the agent verified each URL, dropped or replaced failures, and drafted this entry.
 * **Commits:** `92e3006`
 * **Looking back:** Same choice. A few skills still have no link because there is no single official docs URL.
+---
+### D13. Partial progress and timestamped notes on path steps
+* **When:** day 2
+* **Area:** data / interface
+* **Context:** Progress only supported fully done or todo, so a half-finished step and any working notes were lost, including on regenerate.
+* **Options considered:** keep binary done/undo; add `--percent` only; add percent and timestamped notes, and carry both over on regenerate.
+* **Choice:** `progress done <step> --percent N` (0–100; 100 is done, 1–99 stays `todo` with a percent). Remaining effort and hour-percent use that weight. `progress note <step> <text>` stores `{text, at}` and shows them in `status` / `path show`. `undo` clears done/percent but keeps notes. Existing done/undo with no `--percent` is unchanged. On `path generate`, percent and notes carry over for matching skill ids, same as done; dropped skills that had progress are reported.
+* **Why:** Partial work should survive a regenerate the same way done steps already did. Trade-off: a 50% step does not count as done for unlocking the next step, and it still does not update the profile.
+* **Agent's role:** I asked for `--percent` and notes with carry-over; the agent implemented them, tests, docs and this entry.
+* **Commits:**
+* **Looking back:** Same choice. Carry-over of percent and notes stops a regenerate from wiping partial work.
 ---

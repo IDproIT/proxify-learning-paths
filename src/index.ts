@@ -16,7 +16,7 @@ import {
   buildPath,
   listVersions,
 } from "./path.js";
-import { formatProgress, markStepDone, markStepUndo } from "./progress.js";
+import { addStepNote, formatProgress, markStepDone, markStepUndo, parseStepPercent } from "./progress.js";
 import { SkillGraph } from "./graph.js";
 import {
   addOrUpdateSkill,
@@ -48,7 +48,9 @@ Usage:
   learning-paths path show --version 1
   learning-paths path list
   learning-paths progress done 1
+  learning-paths progress done 1 --percent 50
   learning-paths progress done "Node.js"
+  learning-paths progress note 1 "finished the intro"
   learning-paths progress status
   learning-paths progress undo 1
   learning-paths profile add <skill> [--level <1-5>] [--years <n>]
@@ -59,7 +61,8 @@ Usage:
   learning-paths path list
   learning-paths progress status [--version N]
   learning-paths progress show [--version N]
-  learning-paths progress done <step|skill> [--version N]
+  learning-paths progress done <step|skill> [--percent N] [--version N]
+  learning-paths progress note <step|skill> <text> [--version N]
   learning-paths progress undo <step|skill> [--version N]
   learning-paths --help
 
@@ -308,10 +311,10 @@ async function loadProgressPath(values: { version?: string }) {
 async function handleProgress(
   graph: SkillGraph,
   positionals: string[],
-  values: { version?: string },
+  values: { version?: string; percent?: string },
 ): Promise<void> {
   const [action, ...rest] = positionals;
-  if (!action) throw new UsageError("progress needs a subcommand: status, show, done, undo");
+  if (!action) throw new UsageError("progress needs a subcommand: status, show, done, note, undo");
   const dir = defaultPathsDir();
 
   switch (action) {
@@ -325,16 +328,40 @@ async function handleProgress(
       const token = rest.join(" ").trim();
       if (token === "") throw new UsageError("progress done needs a step number or skill name");
       const current = await loadProgressPath(values);
-      const result = markStepDone(current, token);
-      if (result.alreadyDone) {
-        console.log(`Step ${result.step.order} (${result.step.skill.name}) is already done.`);
+      const percent = values.percent !== undefined ? parseStepPercent(values.percent) : undefined;
+      const result = markStepDone(current, token, new Date().toISOString(), percent);
+      const target = percent === undefined ? 100 : percent;
+      if (result.unchanged) {
+        if (target === 100) {
+          console.log(`Step ${result.step.order} (${result.step.skill.name}) is already done.`);
+        } else {
+          console.log(`Step ${result.step.order} (${result.step.skill.name}) is already at ${target}%.`);
+        }
         break;
       }
       await savePath(result.path, dir);
-      console.log(
-        `Marked step ${result.step.order} (${result.step.skill.name}) as done.` +
-          (result.step.completedAt ? ` Completed ${result.step.completedAt}.` : ""),
-      );
+      if (target === 100) {
+        console.log(
+          `Marked step ${result.step.order} (${result.step.skill.name}) as done.` +
+            (result.step.completedAt ? ` Completed ${result.step.completedAt}.` : ""),
+        );
+      } else if (target === 0) {
+        console.log(`Cleared progress on step ${result.step.order} (${result.step.skill.name}).`);
+      } else {
+        console.log(`Marked step ${result.step.order} (${result.step.skill.name}) as ${target}% complete.`);
+      }
+      console.log("");
+      console.log(formatProgress(graph, result.path));
+      break;
+    }
+    case "note": {
+      const [token, ...textParts] = rest;
+      const text = textParts.join(" ").trim();
+      if (!token || text === "") throw new UsageError("progress note needs a step number or skill name, then the note text");
+      const current = await loadProgressPath(values);
+      const result = addStepNote(current, token, text);
+      await savePath(result.path, dir);
+      console.log(`Added a note on step ${result.step.order} (${result.step.skill.name}).`);
       console.log("");
       console.log(formatProgress(graph, result.path));
       break;
@@ -384,6 +411,7 @@ async function main(argv: string[]): Promise<void> {
       force: { type: "boolean" },
       "no-agent": { type: "boolean" },
       version: { type: "string" },
+      percent: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
