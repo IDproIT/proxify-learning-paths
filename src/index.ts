@@ -10,9 +10,11 @@ import {
   PathError,
   pathFile,
   saveNewPath,
+  savePath,
   buildPath,
   listVersions,
 } from "./path.js";
+import { formatProgress, markStepDone, markStepUndo } from "./progress.js";
 import { SkillGraph } from "./graph.js";
 import {
   addOrUpdateSkill,
@@ -43,12 +45,20 @@ Usage:
   learning-paths path show
   learning-paths path show --version 1
   learning-paths path list
+  learning-paths progress done 1
+  learning-paths progress done "Node.js"
+  learning-paths progress status
+  learning-paths progress undo 1
   learning-paths profile add <skill> [--level <1-5>] [--years <n>]
   learning-paths profile remove <skill>
   learning-paths profile set-goal <text>
   learning-paths path generate [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile]
   learning-paths path show [--version N]
   learning-paths path list
+  learning-paths progress status [--version N]
+  learning-paths progress show [--version N]
+  learning-paths progress done <step|skill> [--version N]
+  learning-paths progress undo <step|skill> [--version N]
   learning-paths --help
 
 Options:
@@ -61,7 +71,7 @@ Options:
   --level <1-5>      Proficiency level when adding a skill
   --years <n>        Years of experience when adding a skill
   --force            Overwrite an existing profile on init
-  --version <N>      Path version to show (default: latest)
+  --version <N>      Path version for path show or progress (default: latest)
   --skills <path>    Use another skills.json file
   -h, --help         Show this help
 
@@ -269,6 +279,66 @@ async function handlePath(
   }
 }
 
+async function loadProgressPath(values: { version?: string }) {
+  const dir = defaultPathsDir();
+  const version = parseVersionFlag(values.version);
+  return version === undefined ? loadLatestPath(dir) : loadPath(version, dir);
+}
+
+async function handleProgress(
+  graph: SkillGraph,
+  positionals: string[],
+  values: { version?: string },
+): Promise<void> {
+  const [action, ...rest] = positionals;
+  if (!action) throw new UsageError("progress needs a subcommand: status, show, done, undo");
+  const dir = defaultPathsDir();
+
+  switch (action) {
+    case "status":
+    case "show": {
+      const path = await loadProgressPath(values);
+      console.log(formatProgress(graph, path));
+      break;
+    }
+    case "done": {
+      const token = rest.join(" ").trim();
+      if (token === "") throw new UsageError("progress done needs a step number or skill name");
+      const current = await loadProgressPath(values);
+      const result = markStepDone(current, token);
+      if (result.alreadyDone) {
+        console.log(`Step ${result.step.order} (${result.step.skill.name}) is already done.`);
+        break;
+      }
+      await savePath(result.path, dir);
+      console.log(
+        `Marked step ${result.step.order} (${result.step.skill.name}) as done.` +
+          (result.step.completedAt ? ` Completed ${result.step.completedAt}.` : ""),
+      );
+      console.log("");
+      console.log(formatProgress(graph, result.path));
+      break;
+    }
+    case "undo": {
+      const token = rest.join(" ").trim();
+      if (token === "") throw new UsageError("progress undo needs a step number or skill name");
+      const current = await loadProgressPath(values);
+      const result = markStepUndo(current, token);
+      if (result.alreadyTodo) {
+        console.log(`Step ${result.step.order} (${result.step.skill.name}) is not marked done.`);
+        break;
+      }
+      await savePath(result.path, dir);
+      console.log(`Marked step ${result.step.order} (${result.step.skill.name}) as todo.`);
+      console.log("");
+      console.log(formatProgress(graph, result.path));
+      break;
+    }
+    default:
+      throw new UsageError(`Unknown progress subcommand: ${action}`);
+  }
+}
+
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -313,6 +383,10 @@ async function main(argv: string[]): Promise<void> {
     }
     case "path": {
       await handlePath(graph, positionals.slice(1), values);
+      break;
+    }
+    case "progress": {
+      await handleProgress(graph, positionals.slice(1), values);
       break;
     }
     default:

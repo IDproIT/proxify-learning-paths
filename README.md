@@ -41,6 +41,13 @@ npm start -- path show --version 1
 npm start -- path list
 npm start -- path generate --known JavaScript --target "Next.js,Jest"
 
+# progress: mark steps done on the latest path (or --version N), then check what's next
+npm start -- progress done 1
+npm start -- progress done "Node.js"
+npm start -- progress status
+npm start -- progress show --version 1
+npm start -- progress undo 1
+
 # skill profile (stored at ~/.learning-paths/profile.json;
 # set LEARNING_PATHS_HOME to use a different directory)
 npm start -- profile init
@@ -85,6 +92,23 @@ left empty for the later agent feature. `path show` prints the latest version
 (`--version N` selects an older one). `path list` summarises saved versions.
 If a regenerate produces the same steps as the latest path, the new file
 notes that nothing changed.
+
+`progress done` and `progress undo` take a step number or a skill name
+(case-insensitive) and default to the latest path, or `--version N`. They
+update that version's `path-v<N>.json` atomically, setting `status` and
+`completedAt` on the step. Older versions are left alone unless you point a
+progress command at them. Marking an already-done step is a no-op.
+`progress status` (also `progress show`) lists done steps, the next todo
+whose prerequisites in the path are done, remaining steps, remaining effort,
+and percent complete (by steps and by hours).
+
+Completing a step does not add it to the profile, and `gap` / `path generate`
+still take known skills from the profile (or `--known`). When you generate a
+new path after a profile or goal change, steps that were done in the latest
+previous version are copied onto the new one when the skill id is still
+present, including `completedAt`. Done skills that no longer appear are
+reported as dropped, and the older file is not modified. Add the skill to
+your profile if you want later gap analysis to treat it as already known.
 
 ## Decisions
 
