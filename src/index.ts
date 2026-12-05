@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { analyzeGap } from "./gap.js";
+import { formatGap, GapError, parseSkillList, resolveGap } from "./gap.js";
 import { SkillGraph } from "./graph.js";
 import {
   addOrUpdateSkill,
@@ -24,7 +24,7 @@ const HELP = `learning-paths - skill graph, gap analysis and learning paths
 
 Usage:
   learning-paths tree [--from <skill>]
-  learning-paths gap --known <a,b,...> --target <x,y,...>
+  learning-paths gap [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile]
   learning-paths profile init [--force]
   learning-paths profile show
   learning-paths profile add <skill> [--level <1-5>] [--years <n>]
@@ -34,8 +34,11 @@ Usage:
 
 Options:
   --from <skill>     Show only the subtree under a skill (name or id)
-  --known <list>     Comma-separated skills you already have (name or id)
-  --target <list>    Comma-separated skills you want (name or id)
+  --known <list>     Replace profile skills for this run (name or id)
+  --target <list>    Replace goal-derived targets for this run (name or id)
+  --add <list>       Treat extra skills as known for this run (does not write the profile)
+  --remove <list>    Treat skills as not known for this run (does not write the profile)
+  --no-profile       Ignore the saved profile; requires --target
   --level <1-5>      Proficiency level when adding a skill
   --years <n>        Years of experience when adding a skill
   --force            Overwrite an existing profile on init
@@ -45,9 +48,16 @@ Options:
 The skill profile is stored at ~/.learning-paths/profile.json by default.
 Set LEARNING_PATHS_HOME to use a different directory.
 
+By default, gap reads known skills from the profile and maps the profile goal
+to target skills by name and a small alias list (e.g. ts, nextjs, node, react).
+--known replaces the profile skills; --target replaces the goal mapping.
+Goal matching is deterministic and limited: if nothing matches, pass --target.
+
 Examples:
   learning-paths tree --from JavaScript
+  learning-paths gap
   learning-paths gap --known JavaScript --target "Next.js,Jest"
+  learning-paths gap --add Jest --remove TypeScript
   learning-paths profile init
   learning-paths profile add TypeScript --level 3 --years 2
   learning-paths profile add "React Native" --level 2
@@ -126,6 +136,52 @@ async function handleProfile(
   }
 }
 
+async function runGap(
+  graph: SkillGraph,
+  values: {
+    known?: string;
+    target?: string;
+    add?: string;
+    remove?: string;
+    "no-profile"?: boolean;
+  },
+): Promise<ReturnType<typeof resolveGap>> {
+  const noProfile = values["no-profile"] === true;
+  const hasKnown = values.known !== undefined;
+  const hasTarget = values.target !== undefined;
+  if (noProfile && !hasTarget) {
+    throw new UsageError("gap --no-profile requires --target");
+  }
+
+  const wantsProfile = !noProfile && (!hasKnown || !hasTarget);
+  const requiresProfile = !noProfile && !hasTarget;
+  let profile;
+  if (wantsProfile) {
+    try {
+      profile = await loadProfile();
+    } catch (err) {
+      if (err instanceof ProfileError && /No profile found/.test(err.message)) {
+        if (requiresProfile) {
+          throw new GapError(
+            `${err.message} Or pass --target, or --no-profile with --target.`,
+          );
+        }
+        profile = undefined;
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  return resolveGap(graph, {
+    profile,
+    known: parseSkillList(values.known),
+    target: parseSkillList(values.target),
+    add: parseSkillList(values.add),
+    remove: parseSkillList(values.remove),
+  });
+}
+
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -134,6 +190,9 @@ async function main(argv: string[]): Promise<void> {
       from: { type: "string" },
       known: { type: "string" },
       target: { type: "string" },
+      add: { type: "string" },
+      remove: { type: "string" },
+      "no-profile": { type: "boolean" },
       skills: { type: "string" },
       level: { type: "string" },
       years: { type: "string" },
@@ -157,18 +216,7 @@ async function main(argv: string[]): Promise<void> {
       break;
     }
     case "gap": {
-      const targets = resolve(graph, values.target, "target");
-      if (targets.length === 0) throw new UsageError("gap needs --target <skill[,skill]>");
-      const known = resolve(graph, values.known, "known");
-      const { missing } = analyzeGap(graph, known, targets);
-      console.log(`Known:   ${known.map((s) => s.name).join(", ") || "(none)"}`);
-      console.log(`Targets: ${targets.map((s) => s.name).join(", ")}`);
-      if (missing.length === 0) {
-        console.log("\nNo gaps: you already have everything needed.");
-      } else {
-        console.log(`\nMissing skills, in learning order:`);
-        missing.forEach((s, i) => console.log(`  ${i + 1}. ${s.name}`));
-      }
+      console.log(formatGap(await runGap(graph, values)));
       break;
     }
     case "profile": {
@@ -185,6 +233,7 @@ main(process.argv.slice(2)).catch((err: unknown) => {
     err instanceof UsageError ||
     err instanceof SkillDataError ||
     err instanceof ProfileError ||
+    err instanceof GapError ||
     (err as { code?: string }).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
   ) {
     console.error(`Error: ${(err as Error).message}\n\nRun with --help for usage.`);
