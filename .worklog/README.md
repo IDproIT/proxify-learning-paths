@@ -137,7 +137,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `path generate` reuses `resolveGap` (same profile defaults and override flags as `gap`). Each missing skill becomes a `todo` step with hours, a days-at-4-h/day figure, a short description, `serves`, and a resource slot. Hours are a base of 16/10/8 by graph depth (root / depth 1 / deeper), reduced when a closer ancestor (or the skill itself) has a profile level, with a floor of 4. Official-docs URLs are used only from a small explicit list; otherwise the slot stays empty for the agent feature. Each generate writes `paths/path-v<N>.json` atomically and never overwrites an older version. If the steps match the latest path, the new file records that. `path show` and `path list` read those files.
 * **Why:** Versioning keeps earlier paths for progress and demos when the profile changes. The effort rule is transparent and needs no extra data in `skills.json`. Leaving unknown URLs empty is safer than inventing them. Trade-off: the hours are a rough heuristic, not a personalised plan.
 * **Agent's role:** I specified the commands, versioning, effort rules and resource constraint; the agent implemented them and drafted this log entry.
-* **Commits:** (will fill after commit)
+* **Commits:** `3f5d301`, `c10942a`, `1b9735c`, `0336a7a`, `4db9085`
 * **Looking back:** 
 
 ---
