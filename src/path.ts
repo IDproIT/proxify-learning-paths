@@ -21,6 +21,23 @@ export class PathError extends Error {
 
 export type StepStatus = "todo" | "done";
 
+export interface StepTip {
+  readonly text: string;
+  readonly source: "agent";
+}
+
+/** Whether LLM output was used for a path, and why not when it was not. */
+export interface AgentRecord {
+  readonly used: boolean;
+  readonly model?: string;
+  /** Roles whose output was used: "goal" and/or "tips". */
+  readonly roles: readonly string[];
+  /** Why the agent was off or fell back. Never contains secrets. */
+  readonly error?: string;
+  readonly warnings?: readonly string[];
+  readonly rationale?: string;
+}
+
 export interface PathSkillRef {
   readonly id: number;
   readonly name: string;
@@ -37,6 +54,7 @@ export interface PathStep {
   readonly serves: readonly PathSkillRef[];
   readonly status: StepStatus;
   readonly completedAt?: string;
+  readonly tip?: StepTip;
 }
 
 export interface ProgressTransfer {
@@ -61,6 +79,7 @@ export interface LearningPath {
   readonly unchangedFrom?: number;
   readonly carriedOver?: ProgressTransfer;
   readonly dropped?: ProgressTransfer;
+  readonly agent?: AgentRecord;
 }
 
 export function defaultPathsDir(): string {
@@ -178,7 +197,7 @@ export function parseLearningPath(data: unknown): LearningPath {
   const added = Array.isArray(v["added"]) ? parseRefs(v["added"], "added") : [];
   const removed = Array.isArray(v["removed"]) ? parseRefs(v["removed"], "removed") : [];
   const knownSource = parseSource(v["knownSource"], ["profile", "override", "none"], "knownSource");
-  const targetSource = parseSource(v["targetSource"], ["goal", "override"], "targetSource") as TargetSource;
+  const targetSource = parseSource(v["targetSource"], ["goal", "override", "agent"], "targetSource") as TargetSource;
   if (typeof v["totalHours"] !== "number" || !Number.isFinite(v["totalHours"])) {
     throw new PathError("Path file needs a numeric totalHours");
   }
@@ -202,7 +221,29 @@ export function parseLearningPath(data: unknown): LearningPath {
     unchangedFrom: optionalInt(v["unchangedFrom"]),
     carriedOver: parseTransfer(v["carriedOver"], "carriedOver"),
     dropped: parseTransfer(v["dropped"], "dropped"),
+    agent: parseAgentRecord(v["agent"]),
   });
+}
+
+function parseAgentRecord(value: unknown): AgentRecord | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new PathError("Path file has an invalid agent record");
+  }
+  const v = value as Record<string, unknown>;
+  if (typeof v["used"] !== "boolean") throw new PathError("Path file agent.used must be true or false");
+  const strings = (x: unknown): string[] =>
+    Array.isArray(x) ? x.filter((item): item is string => typeof item === "string") : [];
+  const roles = strings(v["roles"]);
+  const warnings = strings(v["warnings"]);
+  return {
+    used: v["used"],
+    roles,
+    ...(typeof v["model"] === "string" ? { model: v["model"] } : {}),
+    ...(typeof v["error"] === "string" ? { error: v["error"] } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+    ...(typeof v["rationale"] === "string" ? { rationale: v["rationale"] } : {}),
+  };
 }
 
 function withOptional(
@@ -212,6 +253,7 @@ function withOptional(
     unchangedFrom?: number;
     carriedOver?: ProgressTransfer;
     dropped?: ProgressTransfer;
+    agent?: AgentRecord;
   },
 ): LearningPath {
   return {
@@ -220,6 +262,7 @@ function withOptional(
     ...(extra.unchangedFrom !== undefined ? { unchangedFrom: extra.unchangedFrom } : {}),
     ...(extra.carriedOver !== undefined ? { carriedOver: extra.carriedOver } : {}),
     ...(extra.dropped !== undefined ? { dropped: extra.dropped } : {}),
+    ...(extra.agent !== undefined ? { agent: extra.agent } : {}),
   };
 }
 
@@ -294,10 +337,15 @@ function parseStep(item: unknown, index: number): PathStep {
     serves,
     status,
   };
-  const extra: { resource?: string; completedAt?: string } = {};
+  const extra: { resource?: string; completedAt?: string; tip?: StepTip } = {};
   if (typeof v["resource"] === "string" && v["resource"].trim() !== "") extra.resource = v["resource"];
   if (typeof v["completedAt"] === "string" && v["completedAt"].trim() !== "") {
     extra.completedAt = v["completedAt"];
+  }
+  const tip = v["tip"];
+  if (typeof tip === "object" && tip !== null) {
+    const text = (tip as Record<string, unknown>)["text"];
+    if (typeof text === "string" && text.trim() !== "") extra.tip = { text, source: "agent" };
   }
   return Object.keys(extra).length > 0 ? { ...step, ...extra } : step;
 }
@@ -340,6 +388,19 @@ export type PathDraft = Omit<
   LearningPath,
   "version" | "createdAt" | "unchangedFrom" | "carriedOver" | "dropped"
 >;
+
+/** Attach agent tips (by step order) and the agent record to a draft. */
+export function applyAgentOutput(
+  draft: PathDraft,
+  tips: ReadonlyMap<number, string> | undefined,
+  agent: AgentRecord,
+): PathDraft {
+  const steps = draft.steps.map((step) => {
+    const text = tips?.get(step.order);
+    return text ? { ...step, tip: { text, source: "agent" as const } } : step;
+  });
+  return { ...draft, steps, agent };
+}
 
 /** Copy done status (and completedAt) from a previous path onto matching skill ids. */
 export function applyProgressCarryOver(draft: PathDraft, previous: LearningPath): PathDraft {
@@ -430,14 +491,19 @@ export function formatPath(path: LearningPath, file: string): string {
   const targetNames = path.targets.map((s) => s.name).join(", ") || "(none)";
   let targetSrc = "";
   if (path.targetSource === "override") targetSrc = "  (from --target)";
-  else if (path.goalText !== undefined) targetSrc = `  (from goal: "${path.goalText}")`;
+  else if (path.goalText !== undefined) {
+    const via = path.targetSource === "agent" ? "goal via agent" : "goal";
+    targetSrc = `  (from ${via}: "${path.goalText}")`;
+  }
 
   const lines = [
     `Learning path v${path.version}  (saved ${path.createdAt})`,
     `Known:   ${knownNames}${knownSrc}`,
     `Targets: ${targetNames}${targetSrc}`,
-    "",
   ];
+  if (path.agent) lines.push(`Agent:   ${describeAgent(path.agent)}`);
+  if (path.agent?.rationale) lines.push(`Why:     ${path.agent.rationale}`);
+  lines.push("");
   if (path.steps.length === 0) {
     lines.push("No steps: you already have everything needed.");
   } else {
@@ -447,6 +513,7 @@ export function formatPath(path: LearningPath, file: string): string {
         `  ${step.order}. ${step.skill.name}  [${step.status}]  ${formatDuration(step.hours, step.hoursPerDay)}`,
       );
       if (step.description) lines.push(`     ${step.description}`);
+      if (step.tip) lines.push(`     Tip (agent): ${step.tip.text}`);
       if (step.resource) lines.push(`     Resource: ${step.resource}`);
       if (step.status === "done" && step.completedAt) {
         lines.push(`     Completed ${step.completedAt}`);
@@ -470,6 +537,16 @@ export function formatPath(path: LearningPath, file: string): string {
     );
   }
   return lines.join("\n");
+}
+
+export function describeAgent(agent: AgentRecord): string {
+  const roleNames: Record<string, string> = { goal: "goal mapping", tips: "step tips" };
+  const roles = agent.roles.map((r) => roleNames[r] ?? r).join(", ");
+  if (agent.used) {
+    const note = agent.error ? `; then fell back: ${agent.error}` : "";
+    return `used${agent.model ? ` (${agent.model})` : ""}: ${roles}${note}`;
+  }
+  return `not used${agent.error ? ` (${agent.error})` : ""}`;
 }
 
 export function formatPathList(paths: readonly LearningPath[], dir: string): string {

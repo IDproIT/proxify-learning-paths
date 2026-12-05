@@ -22,7 +22,7 @@ export interface GapAnalysis {
 }
 
 export type KnownSource = "profile" | "override" | "none";
-export type TargetSource = "goal" | "override";
+export type TargetSource = "goal" | "override" | "agent";
 
 export interface GapQuery {
   readonly profile?: Profile;
