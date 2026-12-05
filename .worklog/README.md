@@ -53,7 +53,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** TypeScript (Node.js)
 * **Why:** Best ecosystem for coding agents, native JSON handling of skills.json, mature LLM libraries, easier to demonstrate idiomatic agent-driven development within the timebox. Trade-off: less "far" than other stacks, but maximizes chance of polished cores and agent feature.
 * **Agent's role:** Confirmed recommendation after dashboard review; set up initial repo structure.
-* **Commits:** (will fill after push)
+* **Commits:** `268e319`, `7f072a9`
 * **Looking back:** 
 
 ---
@@ -67,7 +67,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** CLI (`learning-paths <command>`), with a thin command layer over pure library functions so an API or UI could be added later as an extension.
 * **Why:** One terminal recording shows profile, gap, path, progress and the agent feature without UI work. Trade-off: less visual polish than a web UI.
 * **Agent's role:** Agent proposed the CLI shape and subcommands; I confirmed the choice.
-* **Commits:** (will fill after push)
+* **Commits:** `328e38f`, `19fb00f`, `a483d29`
 * **Looking back:** 
 
 ---
@@ -81,7 +81,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** ESM (`"type": "module"`, `NodeNext` resolution), `strict` tsconfig, `tsc` for the build, `tsx` for `npm run dev`, `node:test` for tests, and `parseArgs` from `node:util` for the CLI. Only dev dependencies: `typescript`, `tsx`, `@types/node`.
 * **Why:** Idiomatic modern Node with the smallest toolchain and a fast `npm ci`. Trade-off: hand-written help text instead of a CLI framework.
 * **Agent's role:** Agent chose the tooling; I kept the zero-runtime-dependency constraint.
-* **Commits:** (will fill after push)
+* **Commits:** `328e38f`, `972f84b`, `42203d8`
 * **Looking back:** 
 
 ---
@@ -95,7 +95,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `parent_id` is the prerequisite edge. The data is validated on load (unique ids, unique names, known parents, no cycles). Missing skills for a target are the unknown skill plus its unknown ancestors, ordered root-first.
 * **Why:** Uses the provided taxonomy directly, with no extra data to maintain, and it gives a deterministic order. Trade-off: the taxonomy has a single parent per skill and is a simplification of real skill dependencies.
 * **Agent's role:** Agent proposed the interpretation; I accepted it. The full-graph data is copied unchanged from the starter kit.
-* **Commits:** (will fill after push)
+* **Commits:** `328e38f`, `afa4fb1`, `abc6089`, `3d079fc`, `ae6d3d5`
 * **Looking back:** 
 
 ---
