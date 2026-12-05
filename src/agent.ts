@@ -1,5 +1,5 @@
 import type { SkillGraph } from "./graph.js";
-import { agentDisabledReason, createChatClient, LlmError, resolveLlmConfig } from "./llm.js";
+import { agentDisabledReason, createLlmClient, LlmError, resolveLlmConfig } from "./llm.js";
 import type { ChatMessage, LlmClient, LlmEnv } from "./llm.js";
 import type { AgentRecord, PathStep } from "./path.js";
 import type { Profile } from "./profile.js";
@@ -201,7 +201,7 @@ export class AgentSession {
     const resolved = resolveLlmConfig(env);
     if (!resolved.ok) return new AgentSession({ unavailable: resolved.reason, notify: options.notify });
     return new AgentSession({
-      client: createChatClient(resolved.config, options.fetchImpl),
+      client: createLlmClient(resolved.config, options.fetchImpl),
       notify: options.notify,
     });
   }
@@ -215,7 +215,13 @@ export class AgentSession {
         return result;
       } catch (err) {
         this.#failure =
-          err instanceof LlmError ? err.reason : err instanceof AgentReplyError ? err.reason : "unexpected agent error";
+          err instanceof LlmError
+            ? err.provider
+              ? `${err.provider}: ${err.reason}`
+              : err.reason
+            : err instanceof AgentReplyError
+              ? err.reason
+              : "unexpected agent error";
       }
     }
     this.#notify(`Agent unavailable (${this.#failure ?? "not configured"}): ${fallback}`);
