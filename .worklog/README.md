@@ -172,6 +172,6 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `SKILL_EFFORT_OVERRIDES` in `effort.ts` multiplies the depth-based base hours for a few heavyweight skills, then the existing level reduction and 4-hour floor still apply. Skills not in the table are unchanged. The step description names the multiplier. The table is deterministic and documented. Rust is not in `skills.json`, so it has no entry.
 * **Why:** Keeps the explainable rule and only adjusts skills that are clearly heavier than their graph depth suggests. Trade-off: the multipliers are still a heuristic, not measured learner data.
 * **Agent's role:** I asked for a richer effort model along these lines; the agent implemented the table, tests and this entry.
-* **Commits:**
+* **Commits:** `371deb1`
 * **Looking back:** The table is a first cut; multipliers can be calibrated later without changing the rule.
 ---
