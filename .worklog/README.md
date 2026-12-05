@@ -109,7 +109,7 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `~/.learning-paths/profile.json` by default. `LEARNING_PATHS_HOME` redirects that directory (so tests can use a temp dir). Writes go to a temp file in the same directory, then `rename`. `profile init` will not overwrite an existing file unless `--force` is passed.
 * **Why:** A single JSON file matches the capability's shape, needs no runtime dependencies, and stays out of the repo. The env override keeps tests isolated from a real home-directory profile. Trade-off: no locking for concurrent writes, and the profile is machine-local rather than synced.
 * **Agent's role:** I specified the location, env override, commands and profile shape; the agent implemented them and drafted this log entry.
-* **Commits:** (will fill after commit)
+* **Commits:** `6042a4d`, `15f4b78`, `f9669e8`, `6d3b587`
 * **Looking back:** 
 
 ---
