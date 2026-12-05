@@ -155,3 +155,17 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** 
 
 ---
+
+### D9. Optional LLM agent with strict validation and a deterministic fallback
+
+* **When:** day 1
+* **Area:** agent / architecture
+* **Context:** The agent feature has to visibly change the experience and still behave when the LLM is missing, slow, rate-limited or wrong. There is no key in the repo, and the project keeps zero runtime dependencies.
+* **Options considered:** LLM maps the goal only; LLM writes step tips only; both roles; a vendor SDK vs native `fetch`; trusting the model's JSON vs validating it against `skills.json`; failing the command on an LLM error vs falling back.
+* **Choice:** Two roles. (1) Free-text goal to target skills: the model gets the goal and the list of valid skill names and must return `{targets, rationale}`; names are matched case-insensitively against the graph, unknown ones are dropped with a warning, duplicates removed, canonical names stored. When the agent returns at least one valid skill it is preferred over the deterministic matcher; the matcher is the fallback and is not merged in. (2) A short personalised tip per path step during `path generate`, stored as `tip: {text, source: "agent"}`; tips containing URLs are discarded, and the deterministic docs links stay untouched. The client is a native `fetch` call to an OpenAI-compatible `/chat/completions` endpoint with a 15 s `AbortController` timeout, one retry on 429, 5xx or network errors, and `response_format: json_object` (dropped once if the server rejects it). Config comes from `LP_LLM_API_KEY` (then `OPENAI_API_KEY`, `XAI_API_KEY`, `GROK_API_KEY`), `LP_LLM_BASE_URL` (OpenAI `https://api.openai.com/v1`, or xAI `https://api.x.ai/v1` for an xAI/Grok key), `LP_LLM_MODEL` (`gpt-5.4-mini` or `grok-4.7`), `LP_LLM_TIMEOUT_MS`, and `--no-agent` or `LP_AGENT=off` to disable. Every failure (no key, 401/403, 429, timeout, 5xx, network, malformed or invalid JSON, no valid skills) prints a one-line notice on stderr, falls back to the built-in behaviour and keeps exit code 0. Saved paths record `agent: {used, model, error?}`. Keys are never printed or stored. A local mock server (`npm run demo:mock`) lets tests and the video run without a key.
+* **Why:** Goal mapping is where the deterministic matcher is weakest, and tips are where personalisation is visible. Validating against the graph means the model can only choose skills that exist, and fallback keeps the core capabilities working offline. Trade-off: the goal text, skill names, levels and years are sent to the configured provider, and model output can vary between runs.
+* **Agent's role:** I specified the two roles, env vars, failure strategy and test requirements; the agent implemented them, checked the provider base URLs and default models against their official docs, and drafted this log entry.
+* **Commits:** (will fill after commit)
+* **Looking back:** 
+
+---
