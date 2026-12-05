@@ -194,6 +194,6 @@ The first command should list the commits for that decision. The second should s
 * **Choice:** `progress done <step> --percent N` (0–100; 100 is done, 1–99 stays `todo` with a percent). Remaining effort and hour-percent use that weight. `progress note <step> <text>` stores `{text, at}` and shows them in `status` / `path show`. `undo` clears done/percent but keeps notes. Existing done/undo with no `--percent` is unchanged. On `path generate`, percent and notes carry over for matching skill ids, same as done; dropped skills that had progress are reported.
 * **Why:** Partial work should survive a regenerate the same way done steps already did. Trade-off: a 50% step does not count as done for unlocking the next step, and it still does not update the profile.
 * **Agent's role:** I asked for `--percent` and notes with carry-over; the agent implemented them, tests, docs and this entry.
-* **Commits:**
+* **Commits:** `d8d8b1d`
 * **Looking back:** Same choice. Carry-over of percent and notes stops a regenerate from wiping partial work.
 ---
