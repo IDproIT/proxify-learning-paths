@@ -1,6 +1,18 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { formatGap, GapError, parseSkillList, resolveGap } from "./gap.js";
+import {
+  defaultPathsDir,
+  formatPath,
+  formatPathList,
+  loadLatestPath,
+  loadPath,
+  PathError,
+  pathFile,
+  saveNewPath,
+  buildPath,
+  listVersions,
+} from "./path.js";
 import { SkillGraph } from "./graph.js";
 import {
   addOrUpdateSkill,
@@ -27,9 +39,16 @@ Usage:
   learning-paths gap [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile]
   learning-paths profile init [--force]
   learning-paths profile show
+  learning-paths path generate
+  learning-paths path show
+  learning-paths path show --version 1
+  learning-paths path list
   learning-paths profile add <skill> [--level <1-5>] [--years <n>]
   learning-paths profile remove <skill>
   learning-paths profile set-goal <text>
+  learning-paths path generate [--known a,b] [--target x,y] [--add a,b] [--remove a,b] [--no-profile]
+  learning-paths path show [--version N]
+  learning-paths path list
   learning-paths --help
 
 Options:
@@ -42,16 +61,18 @@ Options:
   --level <1-5>      Proficiency level when adding a skill
   --years <n>        Years of experience when adding a skill
   --force            Overwrite an existing profile on init
+  --version <N>      Path version to show (default: latest)
   --skills <path>    Use another skills.json file
   -h, --help         Show this help
 
 The skill profile is stored at ~/.learning-paths/profile.json by default.
 Set LEARNING_PATHS_HOME to use a different directory.
 
-By default, gap reads known skills from the profile and maps the profile goal
-to target skills by name and a small alias list (e.g. ts, nextjs, node, react).
---known replaces the profile skills; --target replaces the goal mapping.
-Goal matching is deterministic and limited: if nothing matches, pass --target.
+By default, gap and path generate read known skills from the profile and map
+the profile goal to target skills by name and a small alias list (e.g. ts,
+nextjs, node, react). --known replaces the profile skills; --target replaces
+the goal mapping. Goal matching is deterministic and limited: if nothing
+matches, pass --target. Paths are saved as ~/.learning-paths/paths/path-v<N>.json.
 
 Examples:
   learning-paths tree --from JavaScript
@@ -145,12 +166,13 @@ async function runGap(
     remove?: string;
     "no-profile"?: boolean;
   },
+  command = "gap",
 ): Promise<ReturnType<typeof resolveGap>> {
   const noProfile = values["no-profile"] === true;
   const hasKnown = values.known !== undefined;
   const hasTarget = values.target !== undefined;
   if (noProfile && !hasTarget) {
-    throw new UsageError("gap --no-profile requires --target");
+    throw new UsageError(`${command} --no-profile requires --target`);
   }
 
   const wantsProfile = !noProfile && (!hasKnown || !hasTarget);
@@ -182,6 +204,71 @@ async function runGap(
   });
 }
 
+function parseVersionFlag(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  if (!/^[0-9]+$/.test(raw.trim()) || Number(raw) < 1) {
+    throw new UsageError(`--version must be a positive integer, got "${raw}"`);
+  }
+  return Number(raw);
+}
+
+async function profileForEffort(noProfile: boolean) {
+  if (noProfile) return undefined;
+  try {
+    return await loadProfile();
+  } catch (err) {
+    if (err instanceof ProfileError && /No profile found/.test(err.message)) return undefined;
+    throw err;
+  }
+}
+
+async function handlePath(
+  graph: SkillGraph,
+  positionals: string[],
+  values: {
+    known?: string;
+    target?: string;
+    add?: string;
+    remove?: string;
+    "no-profile"?: boolean;
+    version?: string;
+  },
+): Promise<void> {
+  const [action] = positionals;
+  if (!action) throw new UsageError("path needs a subcommand: generate, show, list");
+  const dir = defaultPathsDir();
+
+  switch (action) {
+    case "generate": {
+      const gap = await runGap(graph, values, "path generate");
+      const profile = await profileForEffort(values["no-profile"] === true);
+      const path = await saveNewPath(buildPath(graph, gap, profile), dir);
+      const header =
+        path.unchangedFrom !== undefined
+          ? `Generated learning path v${path.version} (no changes from v${path.unchangedFrom})`
+          : `Generated learning path v${path.version}`;
+      console.log(`${header}\n`);
+      console.log(formatPath(path, pathFile(path.version, dir)));
+      break;
+    }
+    case "show": {
+      const version = parseVersionFlag(values.version);
+      const path = version === undefined ? await loadLatestPath(dir) : await loadPath(version, dir);
+      console.log(formatPath(path, pathFile(path.version, dir)));
+      break;
+    }
+    case "list": {
+      const versions = await listVersions(dir);
+      const paths = [];
+      for (const version of versions) paths.push(await loadPath(version, dir));
+      console.log(formatPathList(paths, dir));
+      break;
+    }
+    default:
+      throw new UsageError(`Unknown path subcommand: ${action}`);
+  }
+}
+
 async function main(argv: string[]): Promise<void> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -197,6 +284,7 @@ async function main(argv: string[]): Promise<void> {
       level: { type: "string" },
       years: { type: "string" },
       force: { type: "boolean" },
+      version: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -223,6 +311,10 @@ async function main(argv: string[]): Promise<void> {
       await handleProfile(graph, positionals.slice(1), values);
       break;
     }
+    case "path": {
+      await handlePath(graph, positionals.slice(1), values);
+      break;
+    }
     default:
       throw new UsageError(`Unknown command: ${command}`);
   }
@@ -234,6 +326,7 @@ main(process.argv.slice(2)).catch((err: unknown) => {
     err instanceof SkillDataError ||
     err instanceof ProfileError ||
     err instanceof GapError ||
+    err instanceof PathError ||
     (err as { code?: string }).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION"
   ) {
     console.error(`Error: ${(err as Error).message}\n\nRun with --help for usage.`);

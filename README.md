@@ -32,6 +32,15 @@ npm start -- gap --add Jest --remove TypeScript
 npm start -- gap --known JavaScript --target "Next.js,Jest"
 npm start -- gap --no-profile --target "Next.js"
 
+# learning path: turns the gap into versioned steps with effort estimates.
+# Saved as ~/.learning-paths/paths/path-v<N>.json (or $LEARNING_PATHS_HOME/paths/).
+# Regenerating writes vN+1 and keeps older versions.
+npm start -- path generate
+npm start -- path show
+npm start -- path show --version 1
+npm start -- path list
+npm start -- path generate --known JavaScript --target "Next.js,Jest"
+
 # skill profile (stored at ~/.learning-paths/profile.json;
 # set LEARNING_PATHS_HOME to use a different directory)
 npm start -- profile init
@@ -62,6 +71,20 @@ a goal that only describes a role or stack in prose. If nothing matches, pass
 agent feature can do a richer mapping. Missing skills are listed root-first
 along the `parent_id` chain. Knowing a skill counts as knowing its
 prerequisites, unless `--remove` drops a skill for that run.
+
+`path generate` uses the same inputs as `gap` and writes a new versioned file
+under `$LEARNING_PATHS_HOME/paths/` (default `~/.learning-paths/paths/`).
+Older versions are never overwritten. Each step is a missing skill with a
+status of `todo`, a short description, the targets it serves, and an effort
+estimate: 16 hours for a root skill, 10 hours at depth 1, 8 hours deeper in
+the graph. If you already have a profile level on that skill or a closer
+ancestor, the estimate is reduced by 15% per level above 1 (level 5 keeps
+40%), with a floor of 4 hours. Days are shown at 4 hours per day. A resource
+slot is filled only when we have a known official-docs URL; otherwise it is
+left empty for the later agent feature. `path show` prints the latest version
+(`--version N` selects an older one). `path list` summarises saved versions.
+If a regenerate produces the same steps as the latest path, the new file
+notes that nothing changed.
 
 ## Decisions
 
