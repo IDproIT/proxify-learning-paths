@@ -36,6 +36,12 @@ export interface PathStep {
   readonly resource?: string;
   readonly serves: readonly PathSkillRef[];
   readonly status: StepStatus;
+  readonly completedAt?: string;
+}
+
+export interface ProgressTransfer {
+  readonly fromVersion: number;
+  readonly skills: readonly PathSkillRef[];
 }
 
 export interface LearningPath {
@@ -53,6 +59,8 @@ export interface LearningPath {
   readonly totalDays: number;
   readonly hoursPerDay: number;
   readonly unchangedFrom?: number;
+  readonly carriedOver?: ProgressTransfer;
+  readonly dropped?: ProgressTransfer;
 }
 
 export function defaultPathsDir(): string {
@@ -189,21 +197,42 @@ export function parseLearningPath(data: unknown): LearningPath {
     totalDays: typeof v["totalDays"] === "number" ? v["totalDays"] : hoursToDays(v["totalHours"] as number, hoursPerDay),
     hoursPerDay,
   };
-  if (typeof v["goalText"] === "string") {
-    return withOptional(path, { goalText: v["goalText"], unchangedFrom: optionalInt(v["unchangedFrom"]) });
-  }
-  return withOptional(path, { unchangedFrom: optionalInt(v["unchangedFrom"]) });
+  return withOptional(path, {
+    goalText: typeof v["goalText"] === "string" ? v["goalText"] : undefined,
+    unchangedFrom: optionalInt(v["unchangedFrom"]),
+    carriedOver: parseTransfer(v["carriedOver"], "carriedOver"),
+    dropped: parseTransfer(v["dropped"], "dropped"),
+  });
 }
 
 function withOptional(
   path: LearningPath,
-  extra: { goalText?: string; unchangedFrom?: number },
+  extra: {
+    goalText?: string;
+    unchangedFrom?: number;
+    carriedOver?: ProgressTransfer;
+    dropped?: ProgressTransfer;
+  },
 ): LearningPath {
   return {
     ...path,
     ...(extra.goalText !== undefined ? { goalText: extra.goalText } : {}),
     ...(extra.unchangedFrom !== undefined ? { unchangedFrom: extra.unchangedFrom } : {}),
+    ...(extra.carriedOver !== undefined ? { carriedOver: extra.carriedOver } : {}),
+    ...(extra.dropped !== undefined ? { dropped: extra.dropped } : {}),
   };
+}
+
+function parseTransfer(value: unknown, label: string): ProgressTransfer | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new PathError(`Path file has an invalid ${label}`);
+  }
+  const v = value as Record<string, unknown>;
+  if (!Number.isInteger(v["fromVersion"]) || (v["fromVersion"] as number) < 1) {
+    throw new PathError(`Path file has an invalid ${label}.fromVersion`);
+  }
+  return { fromVersion: v["fromVersion"] as number, skills: parseRefs(v["skills"], `${label}.skills`) };
 }
 
 function optionalInt(value: unknown): number | undefined {
@@ -265,10 +294,12 @@ function parseStep(item: unknown, index: number): PathStep {
     serves,
     status,
   };
-  if (typeof v["resource"] === "string" && v["resource"].trim() !== "") {
-    return { ...step, resource: v["resource"] };
+  const extra: { resource?: string; completedAt?: string } = {};
+  if (typeof v["resource"] === "string" && v["resource"].trim() !== "") extra.resource = v["resource"];
+  if (typeof v["completedAt"] === "string" && v["completedAt"].trim() !== "") {
+    extra.completedAt = v["completedAt"];
   }
-  return step;
+  return Object.keys(extra).length > 0 ? { ...step, ...extra } : step;
 }
 
 export async function loadPath(version: number, dir = defaultPathsDir()): Promise<LearningPath> {
@@ -305,21 +336,67 @@ export async function loadLatestPath(dir = defaultPathsDir()): Promise<LearningP
   return loadPath(version, dir);
 }
 
+export type PathDraft = Omit<
+  LearningPath,
+  "version" | "createdAt" | "unchangedFrom" | "carriedOver" | "dropped"
+>;
+
+/** Copy done status (and completedAt) from a previous path onto matching skill ids. */
+export function applyProgressCarryOver(draft: PathDraft, previous: LearningPath): PathDraft {
+  const previousDone = previous.steps.filter((step) => step.status === "done");
+  const doneById = new Map(previousDone.map((step) => [step.skill.id, step]));
+  const newIds = new Set(draft.steps.map((step) => step.skill.id));
+  const steps = draft.steps.map((step) => {
+    const prior = doneById.get(step.skill.id);
+    if (!prior) return step;
+    return {
+      ...step,
+      status: "done" as const,
+      ...(prior.completedAt !== undefined ? { completedAt: prior.completedAt } : {}),
+    };
+  });
+  const carried = steps.filter((step) => step.status === "done" && doneById.has(step.skill.id));
+  const droppedSkills = previousDone.filter((step) => !newIds.has(step.skill.id)).map((step) => step.skill);
+  return {
+    ...draft,
+    steps,
+    ...(carried.length > 0
+      ? { carriedOver: { fromVersion: previous.version, skills: carried.map((step) => step.skill) } }
+      : {}),
+    ...(droppedSkills.length > 0
+      ? { dropped: { fromVersion: previous.version, skills: droppedSkills } }
+      : {}),
+  };
+}
+
+/** Overwrite an existing version in place (used for progress updates). */
+export async function savePath(path: LearningPath, dir = defaultPathsDir()): Promise<void> {
+  const versions = await listVersions(dir);
+  if (!versions.includes(path.version)) {
+    throw new PathError(
+      `No learning path v${path.version} found at ${pathFile(path.version, dir)}. Run "learning-paths path generate" first.`,
+    );
+  }
+  await writeAtomic(pathFile(path.version, dir), path);
+}
+
 /** Write a new versioned path file. Never overwrites an existing version. */
 export async function saveNewPath(
-  draft: Omit<LearningPath, "version" | "createdAt" | "unchangedFrom">,
+  draft: PathDraft,
   dir = defaultPathsDir(),
   createdAt = new Date().toISOString(),
 ): Promise<LearningPath> {
   const versions = await listVersions(dir);
   const version = (versions[versions.length - 1] ?? 0) + 1;
   let unchangedFrom: number | undefined;
+  let next: PathDraft = draft;
   if (versions.length > 0) {
     const latest = await loadPath(versions[versions.length - 1]!, dir);
     if (pathsEquivalent(latest, draft)) unchangedFrom = latest.version;
+    next = applyProgressCarryOver(draft, latest);
   }
   const path: LearningPath = {
-    ...draft,
+    ...next,
     version,
     createdAt,
     ...(unchangedFrom !== undefined ? { unchangedFrom } : {}),
@@ -369,9 +446,11 @@ export function formatPath(path: LearningPath, file: string): string {
       lines.push(
         `  ${step.order}. ${step.skill.name}  [${step.status}]  ${formatDuration(step.hours, step.hoursPerDay)}`,
       );
-      if (serves) lines.push(`     ${step.description}`);
-      else if (step.description) lines.push(`     ${step.description}`);
+      if (step.description) lines.push(`     ${step.description}`);
       if (step.resource) lines.push(`     Resource: ${step.resource}`);
+      if (step.status === "done" && step.completedAt) {
+        lines.push(`     Completed ${step.completedAt}`);
+      }
     }
     lines.push("");
   }
@@ -379,6 +458,16 @@ export function formatPath(path: LearningPath, file: string): string {
   lines.push(`File: ${file}`);
   if (path.unchangedFrom !== undefined) {
     lines.push(`No changes from v${path.unchangedFrom}.`);
+  }
+  if (path.carriedOver && path.carriedOver.skills.length > 0) {
+    const names = path.carriedOver.skills.map((s) => s.name).join(", ");
+    lines.push(`Carried over from v${path.carriedOver.fromVersion} as done: ${names}`);
+  }
+  if (path.dropped && path.dropped.skills.length > 0) {
+    const names = path.dropped.skills.map((s) => s.name).join(", ");
+    lines.push(
+      `Dropped (done in v${path.dropped.fromVersion}, no longer in this path): ${names}`,
+    );
   }
   return lines.join("\n");
 }
