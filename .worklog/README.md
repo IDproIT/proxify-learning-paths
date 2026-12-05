@@ -99,3 +99,17 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** 
 
 ---
+
+### D5. Store the skill profile as a JSON file outside the repository
+
+* **When:** day 1
+* **Area:** data / storage
+* **Context:** The skill profile (skills, levels, experience and a goal) has to persist between CLI runs, but must never be committed to the public repo or mixed into `skills.json`.
+* **Options considered:** a JSON file under `~/.learning-paths/` with a `LEARNING_PATHS_HOME` override; a local SQLite (or similar) database; a profile file in the repo or current working directory.
+* **Choice:** `~/.learning-paths/profile.json` by default. `LEARNING_PATHS_HOME` redirects that directory (so tests can use a temp dir). Writes go to a temp file in the same directory, then `rename`. `profile init` will not overwrite an existing file unless `--force` is passed.
+* **Why:** A single JSON file matches the capability's shape, needs no runtime dependencies, and stays out of the repo. The env override keeps tests isolated from a real home-directory profile. Trade-off: no locking for concurrent writes, and the profile is machine-local rather than synced.
+* **Agent's role:** I specified the location, env override, commands and profile shape; the agent implemented them and drafted this log entry.
+* **Commits:** (will fill after commit)
+* **Looking back:** 
+
+---

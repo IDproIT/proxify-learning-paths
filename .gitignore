@@ -3,3 +3,8 @@ dist/
 *.log
 .env
 .env.*
+
+# Local skill profile (default lives under ~/.learning-paths/;
+# also ignore a copy if LEARNING_PATHS_HOME points at the repo)
+.learning-paths/
+profile.json
