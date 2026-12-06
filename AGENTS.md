@@ -2,9 +2,9 @@
 
 Notes for a coding agent working on this repository.
 
-## How Grok Bot was used
+## How IDPROIT was used
 
-Grok Bot is Iurie's coding assistant. Iurie gave capability-level instructions (what each core should do, constraints, and review points). The agent chose designs, implemented them, wrote tests and docs, and committed locally with Decision trailers. Iurie reviewed the work and pushed, using short-lived tokens. Do not push, and do not use GitHub credentials, unless Iurie has just provided a token for that push.
+IDPROIT is Iurie's personal assistant, used here as the coding agent. Iurie gave capability-level instructions (what each core should do, constraints, and review points). The agent chose designs, implemented them, wrote tests and docs, and committed locally with Decision trailers. Iurie reviewed the work and pushed, using short-lived tokens. Do not push, and do not use GitHub credentials, unless Iurie has just provided a token for that push.
 
 ## Repo layout
 

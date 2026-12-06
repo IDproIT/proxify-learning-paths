@@ -37,7 +37,7 @@ The first command should list the commits for that decision. The second should s
 |---|---|
 | Stack you built in | TypeScript (Node.js) |
 | Interface (API, CLI, UI, other) | CLI (fastest 3-min demo of all cores) |
-| Coding agent(s) and model(s) | Grok Bot |
+| Coding agent(s) and model(s) | IDPROIT |
 | LLM used in the agent feature | Optional: OpenAI-compatible (OpenAI, xAI) or native Anthropic; built-in fallback if a call fails |
 | Extensions built, if any | Partial progress (`--percent`) and step notes; per-skill effort overrides |
 
@@ -158,7 +158,7 @@ The first command should list the commits for that decision. The second should s
 * **Area:** tooling / agent setup
 * **Context:** The challenge asks for the agent configuration as it lives in the repo. The project also needed a short guide to conventions so later work stays consistent.
 * **Options considered:** no agent file; a tool-specific folder; a single `AGENTS.md` at the repo root (named in the starter as an example).
-* **Choice:** `AGENTS.md` at the repo root: how Grok Bot was used, layout and commands, the Decision trailer and worklog rules, constraints, and how to continue.
+* **Choice:** `AGENTS.md` at the repo root: how IDPROIT was used, layout and commands, the Decision trailer and worklog rules, constraints, and how to continue.
 * **Why:** One file is easy for reviewers and for a future agent to find. Trade-off: it is not a hook or plugin pack for a specific tool.
 * **Agent's role:** I asked for the file and the points it must cover; the agent drafted it.
 * **Commits:** `c7b7215`, `3032b9c`
