@@ -39,6 +39,7 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | CLI (fastest 3-min demo of all cores) |
 | Coding agent(s) and model(s) | IDPROIT |
 | LLM used in the agent feature | Optional: OpenAI-compatible (OpenAI, xAI) or native Anthropic; built-in fallback if a call fails |
+| Agent session logs | Cleaned logs in [`session-logs/`](session-logs/00-INDEX.md) (see D14) |
 | Extensions built, if any | Partial progress (`--percent`) and step notes; per-skill effort overrides |
 
 ## Decisions
@@ -154,8 +155,7 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** Same choice. The native Messages API was the right call versus pretending Anthropic was OpenAI-compatible. The mock made the extra path testable without a key.
 ---
 ### D10. Add AGENTS.md so a future coding agent can continue the work
-* **When:** day 2
-* **Area:** tooling / agent setup
+* **When:** day 2 · **Area:** tooling / agent setup
 * **Context:** The challenge asks for the agent configuration as it lives in the repo. The project also needed a short guide to conventions so later work stays consistent.
 * **Options considered:** no agent file; a tool-specific folder; a single `AGENTS.md` at the repo root (named in the starter as an example).
 * **Choice:** `AGENTS.md` at the repo root: how IDPROIT was used, layout and commands, the Decision trailer and worklog rules, constraints, and how to continue.
@@ -165,8 +165,7 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** Same choice. One root file is enough for reviewers and a future agent.
 ---
 ### D11. Per-skill effort overrides on top of the depth+level rule
-* **When:** day 2
-* **Area:** data
+* **When:** day 2 · **Area:** data
 * **Context:** The D7 hours rule treated every skill at the same depth alike, so Kubernetes or Machine Learning got the same base as a narrower skill.
 * **Options considered:** leave the rule as-is; hand-tune hours for every skill; a small optional multiplier table on top of depth+level.
 * **Choice:** `SKILL_EFFORT_OVERRIDES` in `effort.ts` multiplies the depth-based base hours for a few heavyweight skills, then the existing level reduction and 4-hour floor still apply. Skills not in the table are unchanged. The step description names the multiplier. The table is deterministic and documented. Rust is not in `skills.json`, so it has no entry.
@@ -176,8 +175,7 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** The table is a first cut; multipliers can be calibrated later without changing the rule.
 ---
 ### D12. More official documentation links, only after an HTTP check
-* **When:** day 2
-* **Area:** data
+* **When:** day 2 · **Area:** data
 * **Context:** Resource slots stay empty unless we have a confident official docs URL. Many starter-kit skills still had no link.
 * **Options considered:** leave the list as-is; add any plausible URL; add only official docs URLs that return HTTP 200 (following redirects).
 * **Choice:** Extended `OFFICIAL_DOCS` with official product or standards docs (Jenkins, Android, iOS, C++, JWT, Claude Code, and others). Each new URL was checked with `curl -sI` (and GET if HEAD was not 200), following redirects; a Jira `/docs/` path 404d and was replaced by the support root that returned 200. Skills with no single official docs site (for example DevOps, SQL as a generic topic) stay empty. No invented URLs.
@@ -187,8 +185,7 @@ The first command should list the commits for that decision. The second should s
 * **Looking back:** Same choice. A few skills still have no link because there is no single official docs URL.
 ---
 ### D13. Partial progress and timestamped notes on path steps
-* **When:** day 2
-* **Area:** data / interface
+* **When:** day 2 · **Area:** data / interface
 * **Context:** Progress only supported fully done or todo, so a half-finished step and any working notes were lost, including on regenerate.
 * **Options considered:** keep binary done/undo; add `--percent` only; add percent and timestamped notes, and carry both over on regenerate.
 * **Choice:** `progress done <step> --percent N` (0–100; 100 is done, 1–99 stays `todo` with a percent). Remaining effort and hour-percent use that weight. `progress note <step> <text>` stores `{text, at}` and shows them in `status` / `path show`. `undo` clears done/percent but keeps notes. Existing done/undo with no `--percent` is unchanged. On `path generate`, percent and notes carry over for matching skill ids, same as done; dropped skills that had progress are reported.
@@ -197,3 +194,6 @@ The first command should list the commits for that decision. The second should s
 * **Commits:** `d8d8b1d`
 * **Looking back:** Same choice. Carry-over of percent and notes stops a regenerate from wiping partial work.
 ---
+### D14. Ship cleaned agent session logs with the work log
+* **Choice / why:** Redacted, phase-by-phase logs in `.worklog/session-logs/` (index first) so reviewers can see how the agent was directed; provenance and redaction rules are stated in the index. **Agent's role:** exported, redacted and scanned them; I reviewed.
+* **Commits:** the commit that adds this entry.
